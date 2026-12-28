@@ -1,0 +1,23 @@
+{
+  "name": "pocketcontext-mail-extension",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "build:dev": "DEV_HOT_RELOAD=1 node build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pocketcontext/ext-kit": "file:../../pocketcontext-mirror-kit/packages/ext-kit"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.320",
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.4",
+    "happy-dom": "^17.4.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

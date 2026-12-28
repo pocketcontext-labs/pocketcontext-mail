@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>PocketContext Mail</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --pc-bg: #f8f9fa;
+        --pc-surface: #ffffff;
+        --pc-surface-subtle: #f1f3f5;
+        --pc-border: #e2e6ea;
+        --pc-border-strong: #cbd2d9;
+        --pc-text: #182026;
+        --pc-text-muted: #5c6b77;
+        --pc-accent: #275d45;
+        --pc-accent-hover: #1f4c38;
+        --pc-accent-text: #ffffff;
+        --pc-accent-soft: #e9f2ee;
+        --pc-danger: #b42318;
+        --pc-danger-soft: #fef3f2;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --pc-bg: #111518;
+          --pc-surface: #181d21;
+          --pc-surface-subtle: #20272d;
+          --pc-border: #2c353d;
+          --pc-border-strong: #3d4954;
+          --pc-text: #eef2f5;
+          --pc-text-muted: #98a6b3;
+          --pc-accent: #4c9a76;
+          --pc-accent-hover: #5db089;
+          --pc-accent-text: #0c1712;
+          --pc-accent-soft: #1a2d24;
+          --pc-danger: #f97066;
+          --pc-danger-soft: #2e1717;
+        }
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      body {
+        margin: 0;
+        width: 390px;
+        background: var(--pc-bg);
+        color: var(--pc-text);
+        font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        font-size: 12px;
+        -webkit-font-smoothing: antialiased;
+      }
+      .wrap { padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; }
+      .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+      .brand { display: flex; align-items: center; gap: 8px; }
+      .brand-title { font-weight: 600; font-size: 12.5px; color: var(--pc-text); line-height: 1.15; letter-spacing: -0.01em; }
+      .brand-sub { font-size: 9.5px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: var(--pc-accent); line-height: 1.25; }
+      .header-right { display: flex; align-items: center; gap: 8px; }
+      .toggle {
+        display: inline-flex; align-items: center; gap: 5px;
+        cursor: pointer; font-size: 11.5px; font-weight: 500; color: var(--pc-text-muted);
+      }
+      .toggle input { accent-color: var(--pc-accent); margin: 0; }
+      .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      .stat {
+        background: var(--pc-surface); border: 1px solid var(--pc-border); border-radius: 9px; padding: 6px 9px;
+        display: flex; align-items: baseline; justify-content: space-between; gap: 4px;
+      }
+      .stat-label { font-size: 9.5px; font-weight: 600; color: var(--pc-text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+      .stat-val { font-size: 15px; font-weight: 700; color: var(--pc-text); }
+      .card { background: var(--pc-surface); border: 1px solid var(--pc-border); border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 7px; }
+      label { font-size: 10.5px; font-weight: 500; color: var(--pc-text-muted); display: block; margin-bottom: 2px; }
+      input[type="text"], input[type="url"], input[type="password"] {
+        width: 100%; background: var(--pc-bg); border: 1px solid var(--pc-border-strong); border-radius: 7px;
+        color: var(--pc-text); padding: 6px 9px; font-size: 11.5px; outline: none; font-family: inherit;
+      }
+      input:focus { border-color: var(--pc-accent); box-shadow: 0 0 0 1px var(--pc-accent); }
+      .row { display: flex; gap: 6px; }
+      button {
+        flex: 1; border: 1px solid transparent; border-radius: 7px; padding: 6px 9px;
+        font-size: 11.5px; font-weight: 500; cursor: pointer; font-family: inherit;
+        transition: background-color 140ms ease, border-color 140ms ease;
+      }
+      .btn-primary { background: var(--pc-accent); color: var(--pc-accent-text); }
+      .btn-primary:hover { background: var(--pc-accent-hover); }
+      .btn-secondary { background: var(--pc-surface); color: var(--pc-text); border-color: var(--pc-border-strong); }
+      .btn-secondary:hover { background: var(--pc-surface-subtle); }
+      .btn-danger { background: var(--pc-danger-soft); color: var(--pc-danger); border-color: transparent; }
+      .btn-danger:hover { filter: brightness(0.96); }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      .btn-mini {
+        flex: 0 0 auto; padding: 3px 7px; font-size: 10.5px; font-weight: 500; border-radius: 6px;
+        background: var(--pc-surface); color: var(--pc-text); border: 1px solid var(--pc-border-strong); cursor: pointer;
+      }
+      .btn-mini:hover { background: var(--pc-surface-subtle); }
+      .btn-mini.active { background: var(--pc-accent-soft); color: var(--pc-accent); border-color: transparent; }
+      .status { font-size: 11px; border-radius: 7px; padding: 6px 9px; line-height: 1.3; border: 1px solid var(--pc-border); }
+      .status.ok { background: var(--pc-accent-soft); color: var(--pc-accent); border-color: transparent; }
+      .status.err { background: var(--pc-danger-soft); color: var(--pc-danger); border-color: transparent; }
+      .status.info { background: var(--pc-surface); color: var(--pc-text-muted); }
+      .ap-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+      .ap-title-row { display: flex; align-items: center; gap: 6px; }
+      .ap-title { font-size: 11.5px; font-weight: 600; color: var(--pc-text); }
+      .ap-badge {
+        font-size: 9.5px; font-weight: 600; padding: 1.5px 6px; border-radius: 999px;
+        text-transform: uppercase; letter-spacing: 0.04em; background: var(--pc-surface-subtle); color: var(--pc-text-muted);
+      }
+      .ap-badge.running { background: var(--pc-accent-soft); color: var(--pc-accent); }
+      .ap-badge.blocked { background: var(--pc-danger-soft); color: var(--pc-danger); }
+      .ap-quota { font-size: 10.5px; font-weight: 600; color: var(--pc-text-muted); }
+      .ap-msg { font-size: 10.5px; line-height: 1.3; color: var(--pc-text-muted); background: var(--pc-bg); border-radius: 6px; padding: 5px 7px; word-break: break-word; }
+      .ap-msg.err { background: var(--pc-danger-soft); color: var(--pc-danger); }
+      .ap-opt { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 10.5px; color: var(--pc-text-muted); }
+      .ap-opt-label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; margin: 0; }
+      .ap-opt-label input { accent-color: var(--pc-accent); margin: 0; }
+      .diag-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .foot { font-size: 10.5px; color: var(--pc-text-muted); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="header">
+        <div class="brand">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="24" height="24" aria-hidden="true">
+            <rect x="2" y="2" width="28" height="28" rx="8" fill="var(--pc-accent)" />
+            <rect x="7" y="9.5" width="18" height="13" rx="2.2" fill="none" stroke="var(--pc-accent-text)" stroke-width="2.1" />
+            <path d="M7.8 10.5 16 17l8.2-6.5" fill="none" stroke="var(--pc-accent-text)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+          <div>
+            <div class="brand-title">PocketContext</div>
+            <div class="brand-sub">Mail</div>
+          </div>
+        </div>
+        <div class="header-right">
+          <label class="toggle">
+            <input id="enabledToggle" type="checkbox" />
+            <span id="enabledLabel">Active</span>
+          </label>
+          <button id="settingsToggleBtn" class="btn-mini" type="button" title="Server URL & Token settings">Settings</button>
+        </div>
+      </div>
+
+      <div id="mainView" style="display: flex; flex-direction: column; gap: 8px;">
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-label">Queued</span>
+            <span class="stat-val" id="queueCount">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Captured</span>
+            <span class="stat-val" id="capturedCount">0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Upserted</span>
+            <span class="stat-val" id="upsertedCount">0</span>
+          </div>
+        </div>
+
+        <div id="errorBanner" class="status err" hidden></div>
+        <div id="statusBox" class="status info">Browse mail.google.com normally; batches sync automatically.</div>
+
+        <div class="row">
+          <button id="syncBtn" class="btn-primary" type="button" disabled>Synced</button>
+          <button id="testBtn" class="btn-secondary" type="button">Test</button>
+          <button id="copyDiagBtn" class="btn-secondary" type="button" style="flex: 0 0 auto;">Copy debug</button>
+        </div>
+
+        <div class="card">
+          <div class="ap-head">
+            <div class="ap-title-row">
+              <span class="ap-title">Autopilot</span>
+              <span id="apBadge" class="ap-badge">Idle</span>
+            </div>
+            <span id="apQuota" class="ap-quota">0 visited</span>
+          </div>
+          <div id="apMessage" class="ap-msg">Idle. Walks Gmail threads newest → oldest until you Stop.</div>
+          <div class="row">
+            <button id="apPrimaryBtn" class="btn-primary" type="button">Start</button>
+            <button id="apRefreshBtn" class="btn-secondary" type="button" style="flex: 0 0 auto;">Refresh</button>
+          </div>
+          <div class="ap-opt">
+            <label class="ap-opt-label" title="Skip threads whose subject, snippet, and timestamp have not changed since the last Autopilot sync">
+              <input id="apSkipUnchangedToggle" type="checkbox" checked />
+              Skip unchanged
+            </label>
+            <label class="ap-opt-label" title="Continue into All Mail (#all) after Inbox to archive older threads">
+              <input id="apIncludeAllMailToggle" type="checkbox" checked />
+              Include All Mail
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div id="settingsView" class="card" hidden>
+        <div class="ap-head">
+          <span class="ap-title">Server Connection</span>
+          <button id="settingsBackBtn" class="btn-mini" type="button">Done</button>
+        </div>
+        <div>
+          <label for="serverUrl">Mail Server URL</label>
+          <input id="serverUrl" type="url" placeholder="http://127.0.0.1:8111" />
+        </div>
+        <div>
+          <label for="ingestToken">Write-Only Ingest Token</label>
+          <input id="ingestToken" type="password" placeholder="mail_ing_..." />
+        </div>
+        <div class="row">
+          <button id="saveBtn" class="btn-primary" type="button">Save settings</button>
+          <button id="settingsTestBtn" class="btn-secondary" type="button">Test connection</button>
+        </div>
+      </div>
+
+      <div class="foot">
+        <span id="diagSummary" class="diag-text" style="max-width: 225px;">DOM: waiting…</span>
+        <span id="lastSync">Last sync: —</span>
+      </div>
+    </div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

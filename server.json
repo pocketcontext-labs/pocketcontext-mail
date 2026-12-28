@@ -1,0 +1,118 @@
+{
+  "authCollection": "users",
+  "timeoutMs": 2000,
+  "maxRows": 500,
+  "maxBytes": 1048576,
+  "public": {
+    "collections": [
+      "contacts",
+      "threads",
+      "messages",
+      "ingest_runs"
+    ]
+  },
+  "tables": {
+    "contacts": [
+      "id",
+      "natural_key",
+      "email",
+      "display_name",
+      "domain",
+      "notes",
+      "thread_count",
+      "first_seen_at",
+      "last_seen_at",
+      "created",
+      "updated"
+    ],
+    "threads": [
+      "id",
+      "natural_key",
+      "thread_key",
+      "subject",
+      "snippet",
+      "participants",
+      "labels_json",
+      "is_archived",
+      "is_starred",
+      "list_order",
+      "message_count",
+      "last_message_at",
+      "gmail_url",
+      "notes",
+      "first_seen_at",
+      "last_seen_at",
+      "created",
+      "updated"
+    ],
+    "messages": [
+      "id",
+      "natural_key",
+      "thread_id",
+      "message_uid",
+      "sender_email",
+      "sender_name",
+      "recipients_json",
+      "body",
+      "quoted_body",
+      "attachments_json",
+      "sent_at",
+      "is_from_me",
+      "source",
+      "first_seen_at",
+      "last_seen_at",
+      "created",
+      "updated"
+    ],
+    "ingest_runs": [
+      "id",
+      "source",
+      "surface",
+      "items_received",
+      "items_upserted",
+      "items_skipped",
+      "page_url",
+      "created"
+    ]
+  },
+  "search": {
+    "maxIndexBytes": 8388608,
+    "cacheBytes": 67108864,
+    "indexes": {
+      "contacts": {
+        "collection": "contacts",
+        "columns": [
+          "display_name",
+          "email",
+          "domain",
+          "notes"
+        ],
+        "snippetColumn": "notes",
+        "weights": [4.0, 3.5, 2.0, 2.0]
+      },
+      "threads": {
+        "collection": "threads",
+        "columns": [
+          "subject",
+          "snippet",
+          "participants",
+          "labels_json",
+          "notes"
+        ],
+        "snippetColumn": "snippet",
+        "weights": [4.0, 2.5, 2.5, 1.5, 2.0]
+      },
+      "messages": {
+        "collection": "messages",
+        "columns": [
+          "sender_name",
+          "sender_email",
+          "body",
+          "quoted_body"
+        ],
+        "snippetColumn": "body",
+        "weights": [2.0, 1.5, 4.0, 1.5]
+      }
+    }
+  }
+}
