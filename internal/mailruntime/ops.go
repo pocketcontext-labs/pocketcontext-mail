@@ -12,6 +12,42 @@ import (
 	"github.com/pocketcontext-labs/pocketcontext-mail/internal/buildinfo"
 )
 
+// ReadOps returns the authoritative list of read operations handled by DispatchRead.
+func ReadOps() []string {
+	return []string{
+		"workspace.info",
+		"overview",
+		"stats.overview",
+		"thread.list",
+		"thread.get",
+		"contact.list",
+		"contact.get",
+		"message.list",
+		"message.get",
+		"search",
+		"search.global",
+		"ingest.runs",
+		"enrichment.queue",
+		"sync.list",
+		"token.list",
+		"settings.get",
+	}
+}
+
+// WriteOps returns the authoritative list of write operations handled by DispatchWrite.
+func WriteOps() []string {
+	return []string{
+		"ingest.batch",
+		"thread.note",
+		"contact.note",
+		"sync.request",
+		"sync.complete",
+		"token.create",
+		"token.revoke",
+		"settings.mcp_redirects.set",
+	}
+}
+
 // DispatchRead executes a read-only Mail operation.
 func DispatchRead(app core.App, op string, input map[string]any) (any, error) {
 	if input == nil {
@@ -139,6 +175,14 @@ func opWorkspaceInfo(app core.App) (any, error) {
 		"version":      buildinfo.Version,
 		"commit":       buildinfo.Commit,
 		"stats":        stats,
+		"read_ops":     ReadOps(),
+		"write_ops":    WriteOps(),
+		"portable_backup": map[string]any{
+			"format":       "drop-backup/v1",
+			"backup_path":  "/api/mail/portable-backup",
+			"restore_path": "/api/mail/portable-restore",
+			"max_bytes":    maxPortableRestoreBytes,
+		},
 	}, nil
 }
 
