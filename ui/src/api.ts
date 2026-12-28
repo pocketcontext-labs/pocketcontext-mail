@@ -225,6 +225,16 @@ export interface SyncRequestResponse {
   gmail_url?: string;
 }
 
+export interface PortableRestoreResult {
+  ok: boolean;
+  app: string;
+  version?: string;
+  format: string;
+  created_at?: string;
+  total_rows: number;
+  tables: Record<string, number>;
+}
+
 export function errorMessage(err: unknown): string {
   if (!err) return "Something went wrong.";
   if (typeof err === "string") return err;
@@ -619,5 +629,41 @@ export const api = {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
+
+  async restorePortableBackup(file: File): Promise<PortableRestoreResult> {
+    const headers: Record<string, string> = {};
+    if (pb.authStore.token) {
+      headers["Authorization"] = pb.authStore.token;
+    }
+    const form = new FormData();
+    form.append("file", file);
+    const resp = await fetch("/api/mail/portable-restore", {
+      method: "POST",
+      headers,
+      body: form,
+      credentials: "same-origin",
+    });
+    const text = await resp.text();
+    let parsed: unknown = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {
+      parsed = { message: text };
+    }
+    if (!resp.ok) {
+      if (resp.status === 401) {
+        pb.authStore.clear();
+      }
+      const msg =
+        (parsed &&
+        typeof parsed === "object" &&
+        "message" in parsed &&
+        typeof (parsed as { message: unknown }).message === "string"
+          ? (parsed as { message: string }).message
+          : "") || `Backup restore failed (HTTP ${resp.status})`;
+      throw new Error(msg);
+    }
+    return parsed as PortableRestoreResult;
   },
 };

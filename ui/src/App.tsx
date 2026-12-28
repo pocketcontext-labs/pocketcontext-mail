@@ -23,6 +23,7 @@ import {
 } from "./kit";
 import { api, buildGmailThreadUrl, type MailContact, type MailThread } from "./api";
 import Brand from "./Brand";
+import BackupRestoreModal from "./components/BackupRestoreModal";
 import Help from "./Help";
 import SignIn from "./SignIn";
 import { useColorScheme } from "./theme";
@@ -64,7 +65,7 @@ export default function App() {
   const [hash, setHash] = useState<string>(readCurrentHash);
   const [navCollapsed, setNavCollapsed] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [backupError, setBackupError] = useState("");
+  const [backupOpen, setBackupOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
   const [activeThread, setActiveThread] = useState<MailThread | null>(null);
   const [activeContact, setActiveContact] = useState<MailContact | null>(null);
@@ -211,12 +212,10 @@ export default function App() {
         <button
           type="button"
           className="pc-btn pc-btn--ghost pc-btn--sm text-xs min-w-0 truncate"
-          title="Download sanitized portable backup ZIP"
+          title="Backup & Restore portable archive"
           onClick={() => {
-            setBackupError("");
-            void api.downloadPortableBackup().catch((err) => {
-              setBackupError(err instanceof Error ? err.message : "Backup download failed.");
-            });
+            setMobileMenu(false);
+            setBackupOpen(true);
           }}
         >
           <Download size={14} />
@@ -358,12 +357,6 @@ export default function App() {
           </div>
         </header>
 
-        {backupError && (
-          <div className="mx-4 md:mx-6 mt-4 pc-alert pc-alert--danger" role="alert">
-            {backupError}
-          </div>
-        )}
-
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5">
           {section === "overview" && <OverviewView refreshTick={refreshTick} />}
           {section === "search" && <SearchView hash={hash} refreshTick={refreshTick} />}
@@ -387,6 +380,12 @@ export default function App() {
           {section === "guide" && <GuideView highlightedTopic={route.query.topic} />}
         </main>
       </div>
+
+      <BackupRestoreModal
+        open={backupOpen}
+        onClose={() => setBackupOpen(false)}
+        onRestored={() => setRefreshTick((n) => n + 1)}
+      />
     </div>
   );
 }

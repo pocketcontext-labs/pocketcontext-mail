@@ -248,4 +248,63 @@ describe("PocketContext Mail UI invariants", () => {
     // Zero raw data: URIs even when search hits include avatars
     expect(container.querySelectorAll('img[src^="data:"]').length).toBe(0);
   });
+
+  it("opens the Backup & Restore modal from the sidebar and supports download and restore", async () => {
+    const downloadSpy = vi.spyOn(api, "downloadPortableBackup").mockResolvedValue(undefined);
+    const restoreSpy = vi.spyOn(api, "restorePortableBackup").mockResolvedValue({
+      ok: true,
+      app: "mail",
+      version: "0.3.2",
+      format: "drop-backup/v1",
+      created_at: "2026-12-28T10:00:00Z",
+      total_rows: 15,
+      tables: { contacts: 3, ingest_runs: 2, messages: 7, threads: 3 },
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Overview/i })).toBeTruthy();
+    });
+    const initialOverviewCalls = vi.mocked(api.getOverview).mock.calls.length;
+
+    // Click sidebar Backup button
+    fireEvent.click(screen.getByRole("button", { name: /^Backup$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+    expect(screen.getByRole("heading", { level: 2, name: /Backup & Restore/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: /Download Portable Backup/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 3, name: /Restore from Backup/i })).toBeTruthy();
+
+    // Download button works
+    fireEvent.click(screen.getByRole("button", { name: /Download Backup/i }));
+    await waitFor(() => {
+      expect(downloadSpy).toHaveBeenCalledTimes(1);
+    });
+
+    // Restore button disabled until a file is chosen
+    const restoreBtn = screen.getByRole("button", { name: /Restore Backup/i }) as HTMLButtonElement;
+    expect(restoreBtn.disabled).toBe(true);
+
+    const fileInput = screen.getByLabelText(/Backup archive/i) as HTMLInputElement;
+    const sampleZip = new File(["PK\x03\x04test"], "mail-backup.zip", { type: "application/zip" });
+    fireEvent.change(fileInput, { target: { files: [sampleZip] } });
+    expect(restoreBtn.disabled).toBe(false);
+
+    fireEvent.click(restoreBtn);
+    await waitFor(() => {
+      expect(restoreSpy).toHaveBeenCalledWith(sampleZip);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("status").textContent).toContain("Restored 15 rows");
+    });
+
+    // Restoring triggers a workspace refresh
+    await waitFor(() => {
+      expect(vi.mocked(api.getOverview).mock.calls.length).toBeGreaterThan(initialOverviewCalls);
+    });
+  });
 });

@@ -315,6 +315,11 @@
     color: var(--pc-info);
     border-color: color-mix(in srgb, var(--pc-info) 28%, transparent);
   }
+  .pc-alert--warn {
+    background: var(--pc-warn-soft);
+    color: var(--pc-warn);
+    border-color: color-mix(in srgb, var(--pc-warn) 28%, transparent);
+  }
 
   .pc-dialog-backdrop {
     position: fixed;

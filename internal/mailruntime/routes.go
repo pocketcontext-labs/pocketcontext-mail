@@ -2,8 +2,12 @@ package mailruntime
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
+	"mime"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -11,10 +15,14 @@ import (
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
+	"github.com/pocketcontext-labs/pocketcontext-core/mirror"
 	"github.com/pocketcontext-labs/pocketcontext-core/portablebackup"
 )
 
-const maxJSONBodyBytes = 16 << 20
+const (
+	maxJSONBodyBytes        = 16 << 20
+	maxPortableRestoreBytes = 256 << 20
+)
 
 type opEnvelope struct {
 	Op             string         `json:"op"`
@@ -67,17 +75,9 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 			if re.Auth == nil {
 				return re.UnauthorizedError("Authentication required.", nil)
 			}
-			liveDB := ctx.LivePath
-			if liveDB == "" {
-				liveDB = filepath.Join(app.DataDir(), "data.db")
-			}
-			localDir := app.DataDir()
-			tempDir := app.DataDir()
-			if ctx.Project != nil {
-				localDir = filepath.Dir(ctx.Project.DB)
-				if ctx.Project.Cache != "" {
-					tempDir = ctx.Project.Cache
-				}
+			liveDB, localDir, _, tempDir := resolveBackupPaths(app, ctx)
+			if err := os.MkdirAll(tempDir, 0700); err != nil {
+				return re.InternalServerError("Could not prepare backup workspace.", err)
 			}
 			name := fmt.Sprintf("pocketcontext-mail-backup-%s.zip", time.Now().UTC().Format("20060102-150405"))
 			re.Response.Header().Set("Cache-Control", "no-store")
@@ -87,6 +87,63 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 				return re.InternalServerError("Could not create portable backup.", err)
 			}
 			return nil
+		})
+
+		// Atomic in-place portable backup restore (accepts multipart/form-data field "file" or raw application/zip).
+		se.Router.POST("/api/mail/portable-restore", func(re *core.RequestEvent) error {
+			if re.Auth == nil {
+				return re.UnauthorizedError("Authentication required.", nil)
+			}
+			re.Response.Header().Set("Cache-Control", "no-store")
+			liveDB, _, storageDir, tempDir := resolveBackupPaths(app, ctx)
+			if err := os.MkdirAll(tempDir, 0700); err != nil {
+				return re.InternalServerError("Could not prepare restore workspace.", err)
+			}
+			workDir, err := os.MkdirTemp(tempDir, ".portable-restore-*")
+			if err != nil {
+				return re.InternalServerError("Could not prepare restore workspace.", err)
+			}
+			defer os.RemoveAll(workDir)
+
+			tmpZip := filepath.Join(workDir, "upload.zip")
+			if err := streamUploadedBackupZip(re.Request, tmpZip, maxPortableRestoreBytes); err != nil {
+				if errors.Is(err, portablebackup.ErrArchiveTooLarge) {
+					return re.Error(http.StatusRequestEntityTooLarge, "Backup archive exceeds the 256 MiB upload limit.", nil)
+				}
+				if errors.Is(err, portablebackup.ErrInvalidArchive) {
+					return re.BadRequestError(err.Error(), nil)
+				}
+				return re.InternalServerError("Could not read uploaded backup archive.", err)
+			}
+
+			res, err := mirror.RestorePortableBackupInPlace(re.Request.Context(), mirror.RestoreInPlaceOptions{
+				ExpectedApp:      "mail",
+				ArchivePath:      tmpZip,
+				TargetDBPath:     liveDB,
+				TargetStorageDir: storageDir,
+				TempDir:          workDir,
+				MaxBytes:         maxPortableRestoreBytes,
+				PreserveTables:   []string{"ingest_tokens", "sync_requests", "mail_settings"},
+			})
+			if err != nil {
+				if errors.Is(err, portablebackup.ErrArchiveTooLarge) {
+					return re.Error(http.StatusRequestEntityTooLarge, err.Error(), nil)
+				}
+				if errors.Is(err, portablebackup.ErrInvalidArchive) {
+					return re.BadRequestError(err.Error(), nil)
+				}
+				return re.InternalServerError("Could not restore portable backup.", err)
+			}
+
+			return re.JSON(http.StatusOK, map[string]any{
+				"ok":         true,
+				"app":        res.App,
+				"version":    res.Version,
+				"format":     res.Format,
+				"created_at": res.CreatedAt,
+				"total_rows": res.TotalRows,
+				"tables":     res.Tables,
+			})
 		})
 
 		// Write-only Chrome extension ingest health check (X-Mail-Ingest-Token only).
@@ -195,4 +252,91 @@ func decodeEnvelope(re *core.RequestEvent, limit int64) (opEnvelope, error) {
 		env.Input = map[string]any{}
 	}
 	return env, nil
+}
+
+func resolveBackupPaths(app core.App, ctx appserver.RegisterContext) (liveDB, localDir, storageDir, tempDir string) {
+	liveDB = ctx.LivePath
+	if liveDB == "" {
+		liveDB = filepath.Join(app.DataDir(), "data.db")
+	}
+	localDir = app.DataDir()
+	storageDir = filepath.Join(app.DataDir(), "storage")
+	tempDir = app.DataDir()
+	if ctx.Project != nil {
+		localDir = filepath.Dir(ctx.Project.DB)
+		storageDir = ctx.Project.StorageDir()
+		if ctx.Project.Cache != "" {
+			tempDir = ctx.Project.Cache
+		}
+	}
+	return liveDB, localDir, storageDir, tempDir
+}
+
+func streamUploadedBackupZip(r *http.Request, dstPath string, maxBytes int64) error {
+	if r == nil || r.Body == nil {
+		return fmt.Errorf("%w: empty request body", portablebackup.ErrInvalidArchive)
+	}
+	var src io.Reader
+	var closeSrc func() error
+
+	contentType := strings.TrimSpace(r.Header.Get("Content-Type"))
+	mediaType, _, _ := mime.ParseMediaType(contentType)
+	if mediaType == "multipart/form-data" {
+		mr, err := r.MultipartReader()
+		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				return portablebackup.ErrArchiveTooLarge
+			}
+			return fmt.Errorf("%w: invalid multipart upload", portablebackup.ErrInvalidArchive)
+		}
+		for {
+			part, err := mr.NextPart()
+			if errors.Is(err, io.EOF) {
+				return fmt.Errorf("%w: missing multipart field 'file'", portablebackup.ErrInvalidArchive)
+			}
+			if err != nil {
+				var maxErr *http.MaxBytesError
+				if errors.As(err, &maxErr) {
+					return portablebackup.ErrArchiveTooLarge
+				}
+				return fmt.Errorf("%w: invalid multipart upload", portablebackup.ErrInvalidArchive)
+			}
+			if part.FormName() == "file" {
+				src = part
+				closeSrc = part.Close
+				break
+			}
+			_ = part.Close()
+		}
+	} else {
+		src = r.Body
+	}
+	if closeSrc != nil {
+		defer closeSrc()
+	}
+
+	out, err := os.OpenFile(dstPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	n, copyErr := io.Copy(out, io.LimitReader(src, maxBytes+1))
+	closeErr := out.Close()
+	if copyErr != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(copyErr, &maxErr) {
+			return portablebackup.ErrArchiveTooLarge
+		}
+		return copyErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if n > maxBytes {
+		return portablebackup.ErrArchiveTooLarge
+	}
+	if n == 0 {
+		return fmt.Errorf("%w: uploaded archive is empty", portablebackup.ErrInvalidArchive)
+	}
+	return nil
 }

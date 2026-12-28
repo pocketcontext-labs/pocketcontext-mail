@@ -147,6 +147,7 @@ func (c *PublicConfig) Route(method, path string) bool {
 			"/api/mail/read",
 			"/api/mail/write",
 			"/api/mail/agent-write",
+			"/api/mail/portable-restore",
 			"/api/ingest/batch":
 			return true
 		}

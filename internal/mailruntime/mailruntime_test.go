@@ -1,10 +1,16 @@
 package mailruntime
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -535,5 +541,194 @@ func TestMessageSenderAvatarResolution(t *testing.T) {
 	listMsgs := mListAny.(map[string]any)["messages"].([]map[string]any)
 	if len(listMsgs) != 1 || listMsgs[0]["sender_avatar_data"] != avatar {
 		t.Fatalf("expected sender_avatar_data on message.list")
+	}
+}
+
+func TestPortableBackupAndInPlaceRestoreRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	// 1. Seed source app with domain data + sensitive/transient tables that must be scrubbed.
+	srcApp := newTestApp(t)
+	starred := true
+	if _, err := IngestBatch(srcApp, IngestBatchRequest{
+		Surface: "thread",
+		Contacts: []IngestContact{
+			{
+				Email:       "source@example.com",
+				DisplayName: "Source Sender",
+				LastSeenAt:  "2026-12-28T09:00:00Z",
+			},
+		},
+		Threads: []IngestThread{
+			{
+				ThreadKey:     "FMfcgzSrcThread01",
+				Subject:       "Portable Backup Round-Trip",
+				Snippet:       "Cross-environment archive check",
+				Participants:  FlexibleText("Source Sender <source@example.com>"),
+				Labels:        FlexibleJSON(`["Inbox","Important"]`),
+				IsStarred:     &starred,
+				LastMessageAt: "2026-12-28T09:00:00Z",
+			},
+		},
+		Messages: []IngestMessage{
+			{
+				ThreadKey:   "FMfcgzSrcThread01",
+				MessageUID:  "src_msg_001",
+				SenderEmail: "source@example.com",
+				SenderName:  "Source Sender",
+				Body:        "Hello from Drop archive!",
+				SentAt:      "2026-12-28T09:00:00Z",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("seed source app: %v", err)
+	}
+	_, srcSecret, err := CreateIngestToken(srcApp, "Source Token")
+	if err != nil {
+		t.Fatalf("create source token: %v", err)
+	}
+	if _, err := CreateSyncRequest(srcApp, map[string]any{"resource_type": "inbox"}); err != nil {
+		t.Fatalf("create source sync request: %v", err)
+	}
+	if _, err := SetMCPRedirectExceptions(srcApp, []string{"https://source.example.com/cb"}); err != nil {
+		t.Fatalf("set source mcp redirects: %v", err)
+	}
+
+	// 2. Export sanitized portable backup ZIP from source app.
+	srcLiveDB := filepath.Join(srcApp.DataDir(), "data.db")
+	zipPath := filepath.Join(t.TempDir(), "mail-roundtrip.zip")
+	if err := CreatePortableBackup(ctx, zipPath, srcLiveDB, srcApp.DataDir(), t.TempDir(), nil, portablebackup.DefaultMaxBytes); err != nil {
+		t.Fatalf("CreatePortableBackup failed: %v", err)
+	}
+
+	// 3. Seed destination app with DIFFERENT domain data + destination's own preserved tables.
+	dstApp := newTestApp(t)
+	if _, err := IngestBatch(dstApp, IngestBatchRequest{
+		Surface: "inbox",
+		Threads: []IngestThread{
+			{
+				ThreadKey:     "FMfcgzOldDstThread99",
+				Subject:       "Stale Destination Thread",
+				Snippet:       "Should be replaced by restore",
+				Participants:  FlexibleText("stale@example.org"),
+				LastMessageAt: "2026-12-01T00:00:00Z",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("seed dst app: %v", err)
+	}
+	dstTokMeta, dstSecret, err := CreateIngestToken(dstApp, "Destination Live Token")
+	if err != nil {
+		t.Fatalf("create dst token: %v", err)
+	}
+	if _, err := CreateSyncRequest(dstApp, map[string]any{"resource_type": "inbox"}); err != nil {
+		t.Fatalf("create dst sync request: %v", err)
+	}
+	if _, err := SetMCPRedirectExceptions(dstApp, []string{"https://dst.example.com/callback"}); err != nil {
+		t.Fatalf("set dst mcp redirects: %v", err)
+	}
+
+	// 4. Restore source archive into destination app in-place.
+	dstLiveDB := filepath.Join(dstApp.DataDir(), "data.db")
+	res, err := mirror.RestorePortableBackupInPlace(ctx, mirror.RestoreInPlaceOptions{
+		ExpectedApp:      "mail",
+		ArchivePath:      zipPath,
+		TargetDBPath:     dstLiveDB,
+		TargetStorageDir: filepath.Join(dstApp.DataDir(), "storage"),
+		TempDir:          t.TempDir(),
+		MaxBytes:         maxPortableRestoreBytes,
+		PreserveTables:   []string{"ingest_tokens", "sync_requests", "mail_settings"},
+	})
+	if err != nil {
+		t.Fatalf("RestorePortableBackupInPlace failed: %v", err)
+	}
+	if res.App != "mail" || res.Format != portablebackup.FormatV1 {
+		t.Fatalf("unexpected restore metadata: %+v", res)
+	}
+	if res.Tables["threads"] != 1 || res.Tables["messages"] != 1 || res.Tables["contacts"] != 1 || res.Tables["ingest_runs"] != 1 {
+		t.Fatalf("unexpected restored table counts: %+v", res.Tables)
+	}
+	if res.TotalRows != 4 {
+		t.Fatalf("expected 4 total restored domain rows, got %d (tables=%+v)", res.TotalRows, res.Tables)
+	}
+
+	// 5. Verify destination domain data now matches source (stale destination thread replaced).
+	threads, err := dstApp.FindAllRecords("threads")
+	if err != nil || len(threads) != 1 {
+		t.Fatalf("expected 1 restored thread, got %d (err=%v)", len(threads), err)
+	}
+	if threads[0].GetString("subject") != "Portable Backup Round-Trip" {
+		t.Fatalf("unexpected restored thread subject: %q", threads[0].GetString("subject"))
+	}
+	msgs, err := dstApp.FindAllRecords("messages")
+	if err != nil || len(msgs) != 1 || msgs[0].GetString("body") != "Hello from Drop archive!" {
+		t.Fatalf("unexpected restored messages: count=%d err=%v", len(msgs), err)
+	}
+
+	// 6. Verify preserved tables kept destination's active credentials/settings and rejected source token.
+	authed, err := AuthenticateIngestToken(dstApp, dstSecret)
+	if err != nil || authed.Id != dstTokMeta.ID {
+		t.Fatalf("expected destination ingest token to remain valid after restore: err=%v", err)
+	}
+	if _, err := AuthenticateIngestToken(dstApp, srcSecret); err == nil {
+		t.Fatalf("source ingest token must not authenticate on destination")
+	}
+	pendingSyncs, err := ListPendingSyncRequests(dstApp)
+	if err != nil || len(pendingSyncs) != 1 {
+		t.Fatalf("expected destination pending sync_request preserved, got %d (err=%v)", len(pendingSyncs), err)
+	}
+	redirects, err := MCPRedirectExceptions(dstApp)
+	if err != nil || len(redirects) != 1 || redirects[0] != "https://dst.example.com/callback" {
+		t.Fatalf("expected destination mail_settings preserved, got %v (err=%v)", redirects, err)
+	}
+}
+
+func TestStreamUploadedBackupZip(t *testing.T) {
+	payload := []byte("PK\x03\x04fake-zip-bytes-for-stream-test")
+
+	// 1. Multipart form-data with field "file".
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, err := mw.CreateFormFile("file", "backup.zip")
+	if err != nil {
+		t.Fatalf("create form file: %v", err)
+	}
+	_, _ = fw.Write(payload)
+	_ = mw.Close()
+
+	req := httptest.NewRequest(http.MethodPost, "/api/mail/portable-restore", &body)
+	req.Header.Set("Content-Type", mw.FormDataContentType())
+	dst := filepath.Join(t.TempDir(), "mp.zip")
+	if err := streamUploadedBackupZip(req, dst, 1024); err != nil {
+		t.Fatalf("multipart stream failed: %v", err)
+	}
+	got, err := os.ReadFile(dst)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("multipart content mismatch: got %q err=%v", got, err)
+	}
+
+	// 2. Raw application/zip body.
+	rawReq := httptest.NewRequest(http.MethodPost, "/api/mail/portable-restore", bytes.NewReader(payload))
+	rawReq.Header.Set("Content-Type", "application/zip")
+	dstRaw := filepath.Join(t.TempDir(), "raw.zip")
+	if err := streamUploadedBackupZip(rawReq, dstRaw, 1024); err != nil {
+		t.Fatalf("raw stream failed: %v", err)
+	}
+	gotRaw, err := os.ReadFile(dstRaw)
+	if err != nil || !bytes.Equal(gotRaw, payload) {
+		t.Fatalf("raw content mismatch: got %q err=%v", gotRaw, err)
+	}
+
+	// 3. Oversized payload maps to ErrArchiveTooLarge.
+	overReq := httptest.NewRequest(http.MethodPost, "/api/mail/portable-restore", bytes.NewReader(payload))
+	overReq.Header.Set("Content-Type", "application/zip")
+	if err := streamUploadedBackupZip(overReq, filepath.Join(t.TempDir(), "over.zip"), 8); !errors.Is(err, portablebackup.ErrArchiveTooLarge) {
+		t.Fatalf("expected ErrArchiveTooLarge, got %v", err)
+	}
+
+	// 4. Empty body maps to ErrInvalidArchive.
+	emptyReq := httptest.NewRequest(http.MethodPost, "/api/mail/portable-restore", bytes.NewReader(nil))
+	if err := streamUploadedBackupZip(emptyReq, filepath.Join(t.TempDir(), "empty.zip"), 1024); !errors.Is(err, portablebackup.ErrInvalidArchive) {
+		t.Fatalf("expected ErrInvalidArchive for empty body, got %v", err)
 	}
 }

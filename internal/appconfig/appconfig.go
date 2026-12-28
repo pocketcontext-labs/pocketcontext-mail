@@ -110,7 +110,7 @@ func Policy() appserver.Policy {
 		},
 		Observe:         Observe,
 		OAuthScope:      "mail",
-		PublicBodyLimit: 32 << 20,
+		PublicBodyLimit: 260 << 20,
 		Hosted: appserver.HostedBudget{
 			Label:     "mail",
 			Burst:     1200,
