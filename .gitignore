@@ -4,6 +4,7 @@ ui/dist/
 ui/node_modules/
 extension/dist/
 extension/node_modules/
+extension/bundle/*.zip
 internal/dropsupervisor/assets/litestream-linux-amd64.gz
 *.db*
 pb_data/

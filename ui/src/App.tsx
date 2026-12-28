@@ -21,7 +21,13 @@ import {
   parseHashRoute,
   registerGlobalSearchShortcut,
 } from "./kit";
-import { api, buildGmailThreadUrl, type MailContact, type MailThread } from "./api";
+import {
+  api,
+  buildGmailThreadUrl,
+  type MailContact,
+  type MailThread,
+  type WorkspaceInfo,
+} from "./api";
 import Brand from "./Brand";
 import BackupRestoreModal from "./components/BackupRestoreModal";
 import Help from "./Help";
@@ -67,6 +73,7 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [backupOpen, setBackupOpen] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
+  const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [activeThread, setActiveThread] = useState<MailThread | null>(null);
   const [activeContact, setActiveContact] = useState<MailContact | null>(null);
   const lastSilentRefreshRef = useRef(0);
@@ -114,6 +121,23 @@ export default function App() {
     document.addEventListener("visibilitychange", onVisibility);
     return () => document.removeEventListener("visibilitychange", onVisibility);
   }, [signedIn]);
+
+  useEffect(() => {
+    if (!signedIn) {
+      setWorkspaceInfo(null);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .getWorkspaceInfo()
+      .then((info) => {
+        if (!cancelled) setWorkspaceInfo(info);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [signedIn, refreshTick]);
 
   const handleHashRestored = useCallback((restored: string) => {
     if (restored) setHash(restored);
@@ -189,6 +213,8 @@ export default function App() {
       <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5" aria-label="Primary navigation">
         {NAV_ITEMS.map(({ id, label, href, icon: Icon }) => {
           const active = section === id;
+          const showUpdateBadge =
+            id === "connect" && Boolean(workspaceInfo?.extension?.update_available);
           return (
             <a
               key={id}
@@ -202,7 +228,15 @@ export default function App() {
               }`}
             >
               <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span className="truncate">{label}</span>
+              <span className="truncate flex-1">{label}</span>
+              {showUpdateBadge && (
+                <span
+                  className="pc-chip pc-chip--warn text-[10px] py-0 px-1.5"
+                  title="Chrome extension update available"
+                >
+                  Update
+                </span>
+              )}
             </a>
           );
         })}
@@ -376,7 +410,9 @@ export default function App() {
               onActiveContactChange={setActiveContact}
             />
           )}
-          {section === "connect" && <ConnectView refreshTick={refreshTick} />}
+          {section === "connect" && (
+            <ConnectView refreshTick={refreshTick} workspaceInfo={workspaceInfo} />
+          )}
           {section === "guide" && <GuideView highlightedTopic={route.query.topic} />}
         </main>
       </div>

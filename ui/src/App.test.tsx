@@ -130,6 +130,29 @@ describe("PocketContext Mail UI invariants", () => {
         },
       ],
     });
+    vi.spyOn(api, "getWorkspaceInfo").mockResolvedValue({
+      app: "pocketcontext-mail",
+      display_name: "PocketContext Mail",
+      version: "0.6.0",
+      extension: {
+        app_version: "0.6.0",
+        download_path: "/api/mail/extension.zip",
+        embedded_available: true,
+        embedded_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        embedded_size_bytes: 12345,
+        github_repo: "pocketcontext-labs/pocketcontext-mail",
+        github_release_tag: "v0.6.0",
+        github_zip_url:
+          "https://github.com/pocketcontext-labs/pocketcontext-mail/releases/download/v0.6.0/pocketcontext-mail-extension-v0.6.0.zip",
+        github_sha256_url:
+          "https://github.com/pocketcontext-labs/pocketcontext-mail/releases/download/v0.6.0/pocketcontext-mail-extension-v0.6.0.zip.sha256",
+        install_dir: "~/.pocketcontext/extensions/pocketcontext-mail",
+        last_seen_version: "0.5.0",
+        last_seen_at: "2026-12-28T07:00:00Z",
+        last_seen_label: "Work Chrome",
+        update_available: true,
+      },
+    });
     vi.spyOn(api, "listTokens").mockResolvedValue([]);
     vi.spyOn(api, "getSettings").mockResolvedValue({ mcp_redirect_exceptions: [] });
     vi.spyOn(api, "listThreads").mockResolvedValue([]);
@@ -185,7 +208,12 @@ describe("PocketContext Mail UI invariants", () => {
     expect(
       screen.getByRole("heading", { level: 2, name: /Write-Only Chrome Ingest Tokens/i }),
     ).toBeTruthy();
-    expect(screen.getByText("extension/dist")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Copy Agent Prompt/i })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Download \.zip/i })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /or download from this server/i })).toBeTruthy();
+    expect(screen.getByText("Terminal one-liner")).toBeTruthy();
+    expect(screen.getByText(/Chrome extension update available/i)).toBeTruthy();
+    expect(screen.getByTitle(/Chrome extension update available/i)).toBeTruthy();
 
     window.location.hash = "#/threads";
     window.dispatchEvent(new HashChangeEvent("hashchange"));

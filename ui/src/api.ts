@@ -1,5 +1,5 @@
 import PocketBase, { LocalAuthStore } from "pocketbase";
-import { retryReadFetch } from "./kit";
+import { retryReadFetch, type ExtensionSetupInfo } from "./kit";
 
 export const STORAGE_KEY = "pocketcontext.mail.reader.auth";
 const DEFAULT_ORIGIN = "http://127.0.0.1:8111";
@@ -233,6 +233,20 @@ export interface PortableRestoreResult {
   created_at?: string;
   total_rows: number;
   tables: Record<string, number>;
+}
+
+export interface WorkspaceInfo {
+  app: string;
+  display_name: string;
+  version: string;
+  commit?: string;
+  extension?: ExtensionSetupInfo;
+  portable_backup?: {
+    format: string;
+    backup_path: string;
+    restore_path: string;
+    max_bytes: number;
+  };
 }
 
 export function errorMessage(err: unknown): string {
@@ -479,6 +493,10 @@ export const api = {
     return authedJSON<T>("/api/mail/write", { op, input }, { keepalive: opts?.keepalive });
   },
 
+  getWorkspaceInfo(): Promise<WorkspaceInfo> {
+    return api.read<WorkspaceInfo>("workspace.info");
+  },
+
   async getOverview(): Promise<MailOverview> {
     const raw = await api.read<Record<string, unknown>>("overview");
     return {
@@ -605,6 +623,30 @@ export const api = {
     gmail_url?: string;
   }): Promise<SyncRequestResponse> {
     return api.write<SyncRequestResponse>("sync.request", input, { keepalive: true });
+  },
+
+  async downloadExtensionZip(filename?: string): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (pb.authStore.token) {
+      headers["Authorization"] = pb.authStore.token;
+    }
+    const resp = await fetch("/api/mail/extension.zip", {
+      method: "GET",
+      headers,
+      credentials: "same-origin",
+    });
+    if (!resp.ok) {
+      throw new Error(`Extension download failed (HTTP ${resp.status})`);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = filename || "pocketcontext-mail-extension.zip";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
   },
 
   async downloadPortableBackup(): Promise<void> {

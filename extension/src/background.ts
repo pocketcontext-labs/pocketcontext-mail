@@ -1,4 +1,5 @@
 import {
+  buildIngestHeaders,
   SerializedBatchQueue,
   startDevHotReloadPolling,
   type QueueStorage,
@@ -270,10 +271,9 @@ async function postBatchToServer(
   try {
     const resp = await fetch(`${cfg.serverUrl}/api/ingest/batch`, {
       method: "POST",
-      headers: {
+      headers: buildIngestHeaders(INGEST_TOKEN_HEADER, cfg.ingestToken, {
         "Content-Type": "application/json",
-        [INGEST_TOKEN_HEADER]: cfg.ingestToken,
-      },
+      }),
       body: JSON.stringify(hydrated),
       signal: controller.signal,
     });
@@ -360,9 +360,7 @@ async function testConnection(): Promise<{ ok: boolean; status: number; message:
   try {
     const resp = await fetch(`${cfg.serverUrl}/api/ingest/ping`, {
       method: "GET",
-      headers: {
-        [INGEST_TOKEN_HEADER]: cfg.ingestToken,
-      },
+      headers: buildIngestHeaders(INGEST_TOKEN_HEADER, cfg.ingestToken),
       signal: controller.signal,
     });
     const text = await resp.text();
@@ -501,7 +499,7 @@ async function fetchEnrichmentQueue(): Promise<{ ok: boolean; missingCount: numb
   try {
     const resp = await fetch(`${cfg.serverUrl}/api/ingest/enrichment-queue`, {
       method: "GET",
-      headers: { [INGEST_TOKEN_HEADER]: cfg.ingestToken },
+      headers: buildIngestHeaders(INGEST_TOKEN_HEADER, cfg.ingestToken),
       signal: controller.signal,
     });
     if (!resp.ok) {
@@ -537,7 +535,7 @@ async function fetchSyncRequests(): Promise<PendingSyncRequest[]> {
   try {
     const resp = await fetch(`${cfg.serverUrl}/api/ingest/sync-requests`, {
       method: "GET",
-      headers: { [INGEST_TOKEN_HEADER]: cfg.ingestToken },
+      headers: buildIngestHeaders(INGEST_TOKEN_HEADER, cfg.ingestToken),
       signal: controller.signal,
     });
     if (!resp.ok) return [];
@@ -561,10 +559,9 @@ async function markSyncRequestCompleted(jobId: string): Promise<void> {
   try {
     await fetch(`${cfg.serverUrl}/api/ingest/batch`, {
       method: "POST",
-      headers: {
+      headers: buildIngestHeaders(INGEST_TOKEN_HEADER, cfg.ingestToken, {
         "Content-Type": "application/json",
-        [INGEST_TOKEN_HEADER]: cfg.ingestToken,
-      },
+      }),
       body: JSON.stringify({
         source: "extension",
         surface: "priority_refresh",

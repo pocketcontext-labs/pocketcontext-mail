@@ -17,6 +17,7 @@ import (
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
 	"github.com/pocketcontext-labs/pocketcontext-core/mirror"
 	"github.com/pocketcontext-labs/pocketcontext-core/portablebackup"
+	"github.com/pocketcontext-labs/pocketcontext-mail/internal/buildinfo"
 )
 
 const (
@@ -152,6 +153,7 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 			if err != nil {
 				return re.UnauthorizedError(err.Error(), nil)
 			}
+			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokRec.GetString("label"))
 			re.Response.Header().Set("Cache-Control", "no-store")
 			if re.Request.Method == http.MethodHead {
 				return re.NoContent(http.StatusOK)
@@ -159,6 +161,7 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 			return re.JSON(http.StatusOK, map[string]any{
 				"ok":           true,
 				"app":          "pocketcontext-mail",
+				"version":      buildinfo.Version,
 				"token_label":  tokRec.GetString("label"),
 				"token_prefix": tokRec.GetString("token_prefix"),
 			})
@@ -168,11 +171,15 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 
 		// PII-free enrichment queue returning thread watermarks + pending sync_requests.
 		enrichmentQueueHandler := func(re *core.RequestEvent) error {
+			var tokenLabel string
 			if re.Auth == nil {
-				if _, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader)); err != nil {
+				tokRec, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader))
+				if err != nil {
 					return re.UnauthorizedError(err.Error(), nil)
 				}
+				tokenLabel = tokRec.GetString("label")
 			}
+			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokenLabel)
 			re.Response.Header().Set("Cache-Control", "no-store")
 			if re.Request.Method == http.MethodHead {
 				return re.NoContent(http.StatusOK)
@@ -194,11 +201,15 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 
 		// PII-free pending priority sync_requests for Chrome extension.
 		syncRequestsHandler := func(re *core.RequestEvent) error {
+			var tokenLabel string
 			if re.Auth == nil {
-				if _, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader)); err != nil {
+				tokRec, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader))
+				if err != nil {
 					return re.UnauthorizedError(err.Error(), nil)
 				}
+				tokenLabel = tokRec.GetString("label")
 			}
+			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokenLabel)
 			re.Response.Header().Set("Cache-Control", "no-store")
 			if re.Request.Method == http.MethodHead {
 				return re.NoContent(http.StatusOK)
@@ -217,9 +228,11 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 
 		// Write-only Chrome extension batch ingest (X-Mail-Ingest-Token only).
 		se.Router.POST("/api/ingest/batch", func(re *core.RequestEvent) error {
-			if _, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader)); err != nil {
+			tokRec, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader))
+			if err != nil {
 				return re.UnauthorizedError(err.Error(), nil)
 			}
+			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokRec.GetString("label"))
 			re.Request.Body = http.MaxBytesReader(re.Response, re.Request.Body, maxJSONBodyBytes)
 			var req IngestBatchRequest
 			if err := json.NewDecoder(re.Request.Body).Decode(&req); err != nil {
@@ -233,6 +246,7 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 			return re.JSON(http.StatusOK, res)
 		})
 
+		registerExtensionBundleRoute(se)
 		registerReaderIcons(se)
 		return se.Next()
 	})

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { Check, Copy, KeyRound, Plug, Plus, Shield, Trash2, X } from "lucide-react";
-import { api, errorMessage, formatFullTimestamp, type MailTokenMeta } from "../api";
+import {
+  api,
+  errorMessage,
+  formatFullTimestamp,
+  type MailTokenMeta,
+  type WorkspaceInfo,
+} from "../api";
+import ExtensionSetupCard from "../ExtensionSetupCard";
 import Help, { PageExplainer } from "../Help";
 
 function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
@@ -25,8 +32,15 @@ function CopyButton({ value, label = "Copy" }: { value: string; label?: string }
   );
 }
 
-export default function ConnectView({ refreshTick }: { refreshTick: number }) {
+export default function ConnectView({
+  refreshTick,
+  workspaceInfo,
+}: {
+  refreshTick: number;
+  workspaceInfo?: WorkspaceInfo | null;
+}) {
   const [tokens, setTokens] = useState<MailTokenMeta[]>([]);
+  const [localWorkspaceInfo, setLocalWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [newTokenLabel, setNewTokenLabel] = useState("");
@@ -41,19 +55,23 @@ export default function ConnectView({ refreshTick }: { refreshTick: number }) {
 
   const loadData = useCallback(async () => {
     try {
-      const [tokList, settings] = await Promise.all([
+      const [tokList, settings, wsInfo] = await Promise.all([
         api.listTokens(),
         api.getSettings(),
+        workspaceInfo === undefined ? api.getWorkspaceInfo().catch(() => null) : Promise.resolve(null),
       ]);
       setTokens(tokList);
       setRedirectText((settings.mcp_redirect_exceptions || []).join("\n"));
+      if (wsInfo) {
+        setLocalWorkspaceInfo(wsInfo);
+      }
       setError("");
     } catch (e) {
       setError(errorMessage(e));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [workspaceInfo]);
 
   useEffect(() => {
     void loadData();
@@ -113,6 +131,7 @@ export default function ConnectView({ refreshTick }: { refreshTick: number }) {
   };
 
   const activeCount = tokens.filter((t) => t.active && !t.revoked_at).length;
+  const effectiveWorkspaceInfo = workspaceInfo ?? localWorkspaceInfo;
 
   return (
     <div className="space-y-5">
@@ -326,28 +345,8 @@ export default function ConnectView({ refreshTick }: { refreshTick: number }) {
         )}
       </section>
 
-      {/* Chrome Extension Unpacked Setup */}
-      <section className="pc-card p-6 space-y-3" aria-label="Chrome Extension Setup">
-        <h2 className="text-base font-semibold m-0">Passive Chrome Extension Setup</h2>
-        <ol className="text-sm text-[var(--pc-text-muted)] space-y-2 pl-5 m-0 leading-relaxed">
-          <li>
-            Build the extension (<code>cd extension &amp;&amp; pnpm build</code>) and open{" "}
-            <code>chrome://extensions</code> with <strong>Developer mode</strong> enabled.
-          </li>
-          <li>
-            Click <strong>Load unpacked</strong> and select the <code>extension/dist</code> folder.
-          </li>
-          <li>
-            Click the PocketContext Mail extension icon, paste your Server URL (<code>{origin}</code>
-            ) and an active <code>mail_ing_…</code> token, then click{" "}
-            <strong>Test connection</strong>.
-          </li>
-          <li>
-            Use <code>https://mail.google.com</code> normally for 100% passive, read-only capture
-            of threads, messages, labels, attachments, and contacts.
-          </li>
-        </ol>
-      </section>
+      {/* Chrome Extension Setup */}
+      <ExtensionSetupCard info={effectiveWorkspaceInfo?.extension} origin={origin} />
     </div>
   );
 }
