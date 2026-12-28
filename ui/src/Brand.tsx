@@ -28,7 +28,6 @@ export function MailMark({ size = 24 }: { size?: number }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <circle cx="24" cy="24" r="1.45" fill="var(--pc-accent-text)" opacity="0.82" />
     </svg>
   );
 }
