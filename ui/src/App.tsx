@@ -1,17 +1,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
+  Download,
   LayoutDashboard,
   LogOut,
   Mail,
+  Menu,
   Moon,
+  PanelLeft,
   Search,
   Sun,
   Users,
+  X,
 } from "lucide-react";
 import { buildHashRoute, parseHashRoute } from "@pocketcontext/ui-kit";
 import { api } from "./api";
 import Brand from "./Brand";
+import Help from "./Help";
 import SignIn from "./SignIn";
 import { useColorScheme } from "./theme";
 import ContactsView from "./views/ContactsView";
@@ -48,6 +53,9 @@ export default function App() {
   const [scheme, setScheme] = useColorScheme();
   const [signedIn, setSignedIn] = useState<boolean>(() => api.isSignedIn());
   const [hash, setHash] = useState<string>(readCurrentHash);
+  const [navCollapsed, setNavCollapsed] = useState(false);
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [backupError, setBackupError] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
   const lastSilentRefreshRef = useRef(0);
 
@@ -60,7 +68,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => setHash(readCurrentHash());
+    const onHashChange = () => {
+      setMobileMenu(false);
+      setHash(readCurrentHash());
+    };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
@@ -102,101 +113,174 @@ export default function App() {
             ? "guide"
             : "overview";
 
-  return (
-    <div className="min-h-dvh flex flex-col bg-[var(--pc-bg)] text-[var(--pc-text)]">
-      <header className="sticky top-0 z-30 border-b border-[var(--pc-border)] bg-[var(--pc-surface)]">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-4 min-w-0">
-            <Brand href={buildHashRoute([])} />
-            <nav aria-label="Primary navigation" className="hidden md:flex items-center gap-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = section === item.id;
-                return (
-                  <a
-                    key={item.id}
-                    href={item.href}
-                    aria-current={active ? "page" : undefined}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium no-underline transition-colors ${
-                      active
-                        ? "bg-[var(--pc-accent-soft)] text-[var(--pc-accent)]"
-                        : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-surface-subtle)] hover:text-[var(--pc-text)]"
-                    }`}
-                  >
-                    <Icon size={15} aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </a>
-                );
-              })}
-            </nav>
-          </div>
+  const currentLabel = NAV_ITEMS.find((n) => n.id === section)?.label || "Overview";
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              className="pc-btn pc-btn--ghost pc-btn--icon"
-              aria-label="Toggle color theme"
-              title="Toggle color theme"
-              onClick={() => setScheme(scheme === "light" ? "dark" : "light")}
-            >
-              {scheme === "light" ? <Moon size={16} /> : <Sun size={16} />}
-            </button>
-            <button
-              type="button"
-              className="pc-btn pc-btn--ghost pc-btn--sm"
-              onClick={() => api.signOut()}
-              aria-label="Sign out"
-            >
-              <LogOut size={15} />
-              <span className="hidden sm:inline">Sign out</span>
-            </button>
-          </div>
-        </div>
+  const sidebarContent = (isDrawer: boolean) => (
+    <div className="flex flex-col h-full">
+      <div className="px-4 py-3.5 border-b border-[var(--pc-border)] flex items-center justify-between gap-2">
+        <Brand href={buildHashRoute([])} />
+        {isDrawer && (
+          <button
+            type="button"
+            className="pc-btn pc-btn--ghost pc-btn--icon"
+            aria-label="Close navigation"
+            onClick={() => setMobileMenu(false)}
+          >
+            <X size={16} />
+          </button>
+        )}
+      </div>
 
-        <nav
-          aria-label="Mobile navigation"
-          className="md:hidden flex items-center gap-1 overflow-x-auto px-3 pb-2"
+      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-0.5" aria-label="Primary navigation">
+        {NAV_ITEMS.map(({ id, label, href, icon: Icon }) => {
+          const active = section === id;
+          return (
+            <a
+              key={id}
+              href={href}
+              aria-current={active ? "page" : undefined}
+              onClick={() => setMobileMenu(false)}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm transition-colors no-underline ${
+                active
+                  ? "bg-[var(--pc-accent-soft)] text-[var(--pc-accent)] font-semibold"
+                  : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-surface-subtle)] hover:text-[var(--pc-text)] font-medium"
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate">{label}</span>
+            </a>
+          );
+        })}
+      </nav>
+
+      <div className="px-3 py-2.5 border-t border-[var(--pc-border)] flex items-center justify-between gap-1">
+        <button
+          type="button"
+          className="pc-btn pc-btn--ghost pc-btn--sm text-xs min-w-0 truncate"
+          title="Download sanitized portable backup ZIP"
+          onClick={() => {
+            setBackupError("");
+            void api.downloadPortableBackup().catch((err) => {
+              setBackupError(err instanceof Error ? err.message : "Backup download failed.");
+            });
+          }}
         >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = section === item.id;
-            return (
-              <a
-                key={item.id}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium no-underline shrink-0 ${
-                  active
-                    ? "bg-[var(--pc-accent-soft)] text-[var(--pc-accent)]"
-                    : "text-[var(--pc-text-muted)] hover:bg-[var(--pc-surface-subtle)]"
-                }`}
-              >
-                <Icon size={14} aria-hidden="true" />
-                <span>{item.label}</span>
-              </a>
-            );
-          })}
-        </nav>
-      </header>
+          <Download size={14} />
+          <span className="truncate">Backup</span>
+        </button>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            className="pc-btn pc-btn--ghost pc-btn--icon"
+            aria-label="Toggle color theme"
+            title="Toggle color theme"
+            onClick={() => setScheme(scheme === "light" ? "dark" : "light")}
+          >
+            {scheme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
+          <button
+            type="button"
+            className="pc-btn pc-btn--ghost pc-btn--icon"
+            aria-label="Sign out"
+            title="Sign out"
+            onClick={() => api.signOut()}
+          >
+            <LogOut size={15} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 
-      <main className="flex-1 w-full max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-6">
-        {section === "overview" && <OverviewView refreshTick={refreshTick} />}
-        {section === "threads" && (
-          <ThreadsView
-            selectedThreadId={second}
-            filter={parseThreadFilter(route.query.filter)}
-            highlightedMsgId={route.query.msg}
-            refreshTick={refreshTick}
+  return (
+    <div className="min-h-dvh flex bg-[var(--pc-bg)] text-[var(--pc-text)]">
+      {/* Desktop sticky left sidebar (Stock Apps standard) */}
+      <aside
+        hidden={navCollapsed}
+        className="hidden md:block shrink-0 w-[252px] border-r border-[var(--pc-border)] bg-[var(--pc-surface)] sticky top-0 h-dvh"
+      >
+        {sidebarContent(false)}
+      </aside>
+
+      {/* Mobile slide-over drawer */}
+      {mobileMenu && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/45 backdrop-blur-[1px]"
+            onClick={() => setMobileMenu(false)}
+            aria-hidden="true"
           />
+          <aside className="relative z-10 w-[min(280px,85vw)] bg-[var(--pc-surface)] h-full shadow-2xl border-r border-[var(--pc-border)]">
+            {sidebarContent(true)}
+          </aside>
+        </div>
+      )}
+
+      {/* Main area */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 flex items-center justify-between gap-3 px-4 md:px-6 py-3 border-b border-[var(--pc-border)] bg-[var(--pc-surface)]/95 backdrop-blur-sm">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              className="md:hidden pc-btn pc-btn--ghost pc-btn--icon"
+              aria-label="Open navigation"
+              onClick={() => setMobileMenu(true)}
+            >
+              <Menu size={18} />
+            </button>
+            <button
+              type="button"
+              className="hidden md:inline-flex pc-btn pc-btn--ghost pc-btn--icon"
+              aria-label={navCollapsed ? "Show sidebar" : "Hide sidebar"}
+              title={navCollapsed ? "Show sidebar" : "Hide sidebar"}
+              onClick={() => setNavCollapsed((v) => !v)}
+            >
+              <PanelLeft size={16} />
+            </button>
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-sm text-[var(--pc-text-muted)] min-w-0"
+            >
+              <a
+                href={buildHashRoute([])}
+                className="hidden sm:inline shrink-0 text-[var(--pc-text-muted)] hover:text-[var(--pc-text)] no-underline"
+              >
+                Mail
+              </a>
+              <span className="hidden sm:inline opacity-45" aria-hidden="true">
+                /
+              </span>
+              <span className="font-semibold text-[var(--pc-text)] truncate">{currentLabel}</span>
+            </nav>
+            <Help topic={section} />
+          </div>
+        </header>
+
+        {backupError && (
+          <div className="mx-4 md:mx-6 mt-4 pc-alert pc-alert--danger" role="alert">
+            {backupError}
+          </div>
         )}
-        {section === "contacts" && (
-          <ContactsView selectedContactId={second} refreshTick={refreshTick} />
-        )}
-        {section === "search" && (
-          <SearchView initialQuery={route.query.q || ""} refreshTick={refreshTick} />
-        )}
-        {section === "guide" && <GuideView highlightedTopic={route.query.topic} />}
-      </main>
+
+        <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5">
+          {section === "overview" && <OverviewView refreshTick={refreshTick} />}
+          {section === "threads" && (
+            <ThreadsView
+              selectedThreadId={second}
+              filter={parseThreadFilter(route.query.filter)}
+              highlightedMsgId={route.query.msg}
+              refreshTick={refreshTick}
+            />
+          )}
+          {section === "contacts" && (
+            <ContactsView selectedContactId={second} refreshTick={refreshTick} />
+          )}
+          {section === "search" && (
+            <SearchView initialQuery={route.query.q || ""} refreshTick={refreshTick} />
+          )}
+          {section === "guide" && <GuideView highlightedTopic={route.query.topic} />}
+        </main>
+      </div>
     </div>
   );
 }

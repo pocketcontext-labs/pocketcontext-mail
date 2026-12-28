@@ -486,4 +486,28 @@ export const api = {
   }): Promise<SyncRequestResponse> {
     return api.write<SyncRequestResponse>("sync.request", input, { keepalive: true });
   },
+
+  async downloadPortableBackup(): Promise<void> {
+    const headers: Record<string, string> = {};
+    if (pb.authStore.token) {
+      headers["Authorization"] = pb.authStore.token;
+    }
+    const resp = await fetch("/api/mail/portable-backup", {
+      method: "GET",
+      headers,
+      credentials: "same-origin",
+    });
+    if (!resp.ok) {
+      throw new Error(`Backup download failed (HTTP ${resp.status})`);
+    }
+    const blob = await resp.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `pocketcontext-mail-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
 };

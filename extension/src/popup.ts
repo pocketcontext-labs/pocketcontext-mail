@@ -32,7 +32,6 @@ const apBadge = document.getElementById("apBadge") as HTMLSpanElement;
 const apQuota = document.getElementById("apQuota") as HTMLSpanElement;
 const apMessage = document.getElementById("apMessage") as HTMLDivElement;
 const apPrimaryBtn = document.getElementById("apPrimaryBtn") as HTMLButtonElement;
-const apRefreshBtn = document.getElementById("apRefreshBtn") as HTMLButtonElement;
 const apSkipUnchangedToggle = document.getElementById("apSkipUnchangedToggle") as HTMLInputElement;
 const apIncludeAllMailToggle = document.getElementById("apIncludeAllMailToggle") as HTMLInputElement;
 
@@ -178,7 +177,6 @@ function renderState(res: {
     apPrimaryBtn.textContent = controls.primaryAutopilotLabel;
     apPrimaryBtn.className = isRunning ? "btn-danger" : "btn-primary";
     apPrimaryBtn.disabled = !configured && !isRunning;
-    apRefreshBtn.disabled = !configured || isRunning;
 
     apSkipUnchangedToggle.checked = Boolean(res.autopilotConfig.skipUnchanged);
     apIncludeAllMailToggle.checked = Boolean(res.autopilotConfig.includeAllMail);
@@ -349,22 +347,6 @@ apPrimaryBtn.addEventListener("click", () => {
         apMessage.textContent = res.error;
         apMessage.className = "ap-msg err";
       }
-    }
-    await refresh();
-  })();
-});
-
-apRefreshBtn.addEventListener("click", () => {
-  void (async () => {
-    apMessage.textContent = "Checking missing threads on Mail server…";
-    const res = await safeRuntimeMessage<{ ok: boolean; error?: string } | null>(
-      chrome.runtime,
-      { type: "MAIL_AUTOPILOT_REFRESH" },
-      null,
-    );
-    if (!res?.ok && res?.error) {
-      apMessage.textContent = res.error;
-      apMessage.className = "ap-msg err";
     }
     await refresh();
   })();
