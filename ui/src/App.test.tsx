@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import { validateHelpRegistry } from "@pocketcontext/ui-kit";
+import { validateHelpRegistry } from "./kit";
 import { api } from "./api";
 import App from "./App";
 import Avatar, { unicodeInitials } from "./components/Avatar";

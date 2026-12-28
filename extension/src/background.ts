@@ -3,7 +3,7 @@ import {
   startDevHotReloadPolling,
   type QueueStorage,
   type TrackedThreadWatermark,
-} from "@pocketcontext/ext-kit";
+} from "./kit";
 import {
   defaultAutopilotConfig,
   defaultAutopilotState,

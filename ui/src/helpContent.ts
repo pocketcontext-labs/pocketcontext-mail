@@ -3,7 +3,7 @@ import {
   validateHelpRegistry,
   type HelpTopic,
   type MirrorHelpRegistry,
-} from "@pocketcontext/ui-kit";
+} from "./kit";
 
 export type HelpTopicId =
   | "overview"

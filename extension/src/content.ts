@@ -1,4 +1,4 @@
-import { safeRuntimeMessage } from "@pocketcontext/ext-kit";
+import { safeRuntimeMessage } from "./kit";
 import {
   buildThreadWatermark,
   detectGmailCircuitBreaker,

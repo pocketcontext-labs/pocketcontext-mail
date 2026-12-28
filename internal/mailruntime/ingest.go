@@ -419,10 +419,7 @@ func upsertThread(app core.App, col *core.Collection, in IngestThread, threadKey
 	if rec.GetString("thread_key") == "" {
 		rec.Set("thread_key", threadKey)
 	}
-	gmailURL := strings.TrimSpace(in.GmailURL)
-	if gmailURL == "" {
-		gmailURL = GmailURLForThread(rec.GetString("thread_key"))
-	}
+	gmailURL := sanitizeGmailURL(in.GmailURL, rec.GetString("thread_key"))
 	if gmailURL != "" && rec.GetString("gmail_url") == "" {
 		rec.Set("gmail_url", truncateText(gmailURL, maxShortTextLen))
 	}

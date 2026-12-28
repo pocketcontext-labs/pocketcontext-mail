@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { ArrowLeft, Globe, Mail, Save, Search } from "lucide-react";
-import { buildHashRoute } from "@pocketcontext/ui-kit";
+import { buildHashRoute } from "../kit";
 import {
   api,
   errorMessage,

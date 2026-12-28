@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { ArrowRight, Mail, MessageSquare, Search, User } from "lucide-react";
-import { buildHashRoute, navigateHash } from "@pocketcontext/ui-kit";
+import { buildHashRoute, navigateHash } from "../kit";
 import { api, errorMessage, formatShortDate, type SearchResult } from "../api";
 import Help, { PageExplainer } from "../Help";
 

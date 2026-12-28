@@ -2,7 +2,7 @@ import {
   derivePopupControls,
   safeRuntimeMessage,
   type StandardPopupState,
-} from "@pocketcontext/ext-kit";
+} from "./kit";
 import type { AutopilotConfig, AutopilotState } from "./autopilot";
 import type { ExtensionConfig, ExtensionStatus, PassiveDiagnostics } from "./types";
 

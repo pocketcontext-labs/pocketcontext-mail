@@ -30,7 +30,7 @@ export default defineConfig({
     cors: false,
     fs: {
       strict: true,
-      allow: [rootDir, resolve(rootDir, "../../pocketcontext-mirror-kit/packages/ui-kit")],
+      allow: [rootDir],
     },
   },
 });

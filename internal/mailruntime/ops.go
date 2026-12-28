@@ -153,10 +153,16 @@ func opOverview(app core.App) (any, error) {
 	_ = app.DB().NewQuery("SELECT count(*) FROM threads WHERE COALESCE(is_archived, 0) = 0").Row(&inboxThreads)
 	_ = app.DB().NewQuery("SELECT count(*) FROM threads WHERE COALESCE(is_archived, 0) = 1").Row(&archivedThreads)
 	_ = app.DB().NewQuery("SELECT count(*) FROM threads WHERE COALESCE(is_starred, 0) = 1").Row(&starredThreads)
-	_ = app.DB().NewQuery("SELECT count(*) FROM ingest_tokens WHERE revoked_at = ''").Row(&activeTokens)
+	_ = app.DB().NewQuery("SELECT count(*) FROM ingest_tokens WHERE COALESCE(revoked_at, '') = ''").Row(&activeTokens)
 
 	pendingSyncs, _ := ListPendingSyncRequests(app)
 	runs, _ := listIngestRuns(app, 10)
+	recentThreads := []map[string]any{}
+	if tRes, err := opThreadList(app, map[string]any{"limit": 8}); err == nil {
+		if list, ok := tRes.(map[string]any)["threads"].([]map[string]any); ok {
+			recentThreads = list
+		}
+	}
 	return map[string]any{
 		"contacts":         counts["contacts"],
 		"threads":          counts["threads"],
@@ -167,6 +173,7 @@ func opOverview(app core.App) (any, error) {
 		"ingest_runs":      counts["ingest_runs"],
 		"active_tokens":    activeTokens,
 		"pending_syncs":    len(pendingSyncs),
+		"recent_threads":   recentThreads,
 		"recent_runs":      runs,
 	}, nil
 }
@@ -174,8 +181,23 @@ func opOverview(app core.App) (any, error) {
 func opThreadList(app core.App, input map[string]any) (any, error) {
 	query := strings.TrimSpace(strInput(input, "query"))
 	label := strings.TrimSpace(strInput(input, "label"))
+	filter := strings.TrimSpace(strings.ToLower(strInput(input, "filter")))
 	archived := strings.TrimSpace(strings.ToLower(strInput(input, "archived")))
 	starred := strings.TrimSpace(strings.ToLower(strInput(input, "starred")))
+	switch filter {
+	case "inbox":
+		if archived == "" {
+			archived = "false"
+		}
+	case "archived":
+		if archived == "" {
+			archived = "true"
+		}
+	case "starred":
+		if starred == "" {
+			starred = "true"
+		}
+	}
 	contactEmail := normalizeEmail(strInput(input, "contact_email"))
 	limit := clampInt(intInput(input, "limit", 50), 1, 200)
 	offset := clampInt(intInput(input, "offset", 0), 0, 100000)
@@ -361,9 +383,12 @@ func opContactGet(app core.App, input map[string]any) (any, error) {
 		}
 	}
 
-	msgs, err := app.FindRecordsByFilter("messages", "sender_email = {:em}", "-sent_at,-created", limit, offset, dbx.Params{"em": em})
-	if err != nil {
-		return nil, err
+	var msgs []*core.Record
+	if em != "" {
+		msgs, err = app.FindRecordsByFilter("messages", "sender_email = {:em}", "-sent_at,-created", limit, offset, dbx.Params{"em": em})
+		if err != nil {
+			return nil, err
+		}
 	}
 	subjects := loadThreadSubjectMap(app, msgs)
 	serializedMsgs := make([]map[string]any, 0, len(msgs))
@@ -372,7 +397,9 @@ func opContactGet(app core.App, input map[string]any) (any, error) {
 	}
 
 	var totalMsgs int
-	_ = app.DB().NewQuery("SELECT count(*) FROM messages WHERE LOWER(COALESCE(sender_email, '')) = {:em}").Bind(dbx.Params{"em": em}).Row(&totalMsgs)
+	if em != "" {
+		_ = app.DB().NewQuery("SELECT count(*) FROM messages WHERE LOWER(COALESCE(sender_email, '')) = {:em}").Bind(dbx.Params{"em": em}).Row(&totalMsgs)
+	}
 
 	return map[string]any{
 		"contact":        serializeContact(rec),
@@ -450,27 +477,96 @@ func opSearch(app core.App, input map[string]any) (any, error) {
 	offset := clampInt(intInput(input, "offset", 0), 0, 10000)
 
 	result := map[string]any{"query": query, "scope": scope}
+	results := make([]map[string]any, 0, limit)
 	if scope == "all" || scope == "threads" {
 		tRes, err := opThreadList(app, map[string]any{"query": query, "limit": limit, "offset": offset})
 		if err != nil {
 			return nil, err
 		}
-		result["threads"] = tRes.(map[string]any)["threads"]
+		threads := tRes.(map[string]any)["threads"].([]map[string]any)
+		result["threads"] = threads
+		for _, t := range threads {
+			tid, _ := t["id"].(string)
+			subj, _ := t["subject"].(string)
+			snip, _ := t["snippet"].(string)
+			part, _ := t["participants"].(string)
+			ts, _ := t["last_message_at"].(string)
+			results = append(results, map[string]any{
+				"id":          tid,
+				"kind":        "thread",
+				"thread_id":   tid,
+				"subject":     subj,
+				"title":       subj,
+				"sender_name": part,
+				"snippet":     snip,
+				"timestamp":   ts,
+			})
+		}
 	}
 	if scope == "all" || scope == "messages" {
 		mRes, err := opMessageList(app, map[string]any{"query": query, "limit": limit, "offset": offset})
 		if err != nil {
 			return nil, err
 		}
-		result["messages"] = mRes.(map[string]any)["messages"]
+		messages := mRes.(map[string]any)["messages"].([]map[string]any)
+		result["messages"] = messages
+		for _, m := range messages {
+			mid, _ := m["id"].(string)
+			tid, _ := m["thread_id"].(string)
+			subj, _ := m["thread_subject"].(string)
+			sname, _ := m["sender_name"].(string)
+			semail, _ := m["sender_email"].(string)
+			body, _ := m["body"].(string)
+			ts, _ := m["sent_at"].(string)
+			results = append(results, map[string]any{
+				"id":           mid,
+				"kind":         "message",
+				"thread_id":    tid,
+				"message_id":   mid,
+				"subject":      subj,
+				"title":        subj,
+				"sender_name":  sname,
+				"sender_email": semail,
+				"snippet":      truncateText(normalizeWhitespace(body), 240),
+				"timestamp":    ts,
+			})
+		}
 	}
 	if scope == "all" || scope == "contacts" {
 		cRes, err := opContactList(app, map[string]any{"query": query, "limit": limit, "offset": offset})
 		if err != nil {
 			return nil, err
 		}
-		result["contacts"] = cRes.(map[string]any)["contacts"]
+		contacts := cRes.(map[string]any)["contacts"].([]map[string]any)
+		result["contacts"] = contacts
+		for _, c := range contacts {
+			cid, _ := c["id"].(string)
+			name, _ := c["display_name"].(string)
+			email, _ := c["email"].(string)
+			dom, _ := c["domain"].(string)
+			notes, _ := c["notes"].(string)
+			ts, _ := c["last_seen_at"].(string)
+			title := name
+			if title == "" {
+				title = email
+			}
+			snip := notes
+			if snip == "" {
+				snip = dom
+			}
+			results = append(results, map[string]any{
+				"id":           cid,
+				"kind":         "contact",
+				"contact_id":   cid,
+				"title":        title,
+				"sender_name":  name,
+				"sender_email": email,
+				"snippet":      snip,
+				"timestamp":    ts,
+			})
+		}
 	}
+	result["results"] = results
 	return result, nil
 }
 

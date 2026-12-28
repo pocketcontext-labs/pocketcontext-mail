@@ -30,7 +30,7 @@ func newTestApp(t *testing.T) core.App {
 	return app
 }
 
-func TestTextFieldLimitsGuardrail(t *testing.T) {
+func TestMirrorTextFieldLimits(t *testing.T) {
 	app := newTestApp(t)
 	violations, err := mirror.CheckTextFieldLimits(app, mirror.TextFieldLintOptions{
 		MinLargeMax:      16384,
@@ -168,7 +168,7 @@ func TestDirtyDataIngestMixedCaseAndOversizedPayloads(t *testing.T) {
 	}
 }
 
-func TestMemoryBudgetIngest200Messages(t *testing.T) {
+func TestMirrorMemoryBudget(t *testing.T) {
 	app := newTestApp(t)
 
 	messages := make([]IngestMessage, 0, 200)
@@ -394,14 +394,24 @@ func TestReadAndWriteOpsParity(t *testing.T) {
 	if ov["threads"].(int) != 1 || ov["messages"].(int) != 1 || ov["contacts"].(int) != 1 || ov["starred_threads"].(int) != 1 {
 		t.Fatalf("unexpected overview: %+v", ov)
 	}
+	if recent, ok := ov["recent_threads"].([]map[string]any); !ok || len(recent) != 1 {
+		t.Fatalf("expected 1 recent_thread in overview, got %#v", ov["recent_threads"])
+	}
 
-	tListAny, err := DispatchRead(app, "thread.list", map[string]any{"query": "Launch", "starred": "true"})
+	tListAny, err := DispatchRead(app, "thread.list", map[string]any{"query": "Launch", "filter": "starred"})
 	if err != nil {
 		t.Fatalf("thread.list op: %v", err)
 	}
 	tList := tListAny.(map[string]any)["threads"].([]map[string]any)
 	if len(tList) != 1 {
-		t.Fatalf("expected 1 thread, got %d", len(tList))
+		t.Fatalf("expected 1 starred thread, got %d", len(tList))
+	}
+	tArchAny, err := DispatchRead(app, "thread.list", map[string]any{"filter": "archived"})
+	if err != nil {
+		t.Fatalf("thread.list archived op: %v", err)
+	}
+	if len(tArchAny.(map[string]any)["threads"].([]map[string]any)) != 0 {
+		t.Fatalf("expected 0 archived threads")
 	}
 	tid := tList[0]["id"].(string)
 
@@ -444,5 +454,18 @@ func TestReadAndWriteOpsParity(t *testing.T) {
 	sMsgs := sAny.(map[string]any)["messages"].([]map[string]any)
 	if len(sMsgs) != 1 {
 		t.Fatalf("expected 1 search hit for 'rocket', got %d", len(sMsgs))
+	}
+	sResults := sAny.(map[string]any)["results"].([]map[string]any)
+	if len(sResults) != 1 || sResults[0]["kind"] != "message" {
+		t.Fatalf("expected 1 flattened message search result, got %#v", sResults)
+	}
+
+	inboxSyncAny, err := DispatchWrite(app, "sync.request", map[string]any{"resource_type": "inbox"})
+	if err != nil {
+		t.Fatalf("sync.request inbox op: %v", err)
+	}
+	inboxSync := inboxSyncAny.(SyncRequestResult)
+	if !inboxSync.OK || inboxSync.GmailURL != "https://mail.google.com/mail/u/0/#inbox" {
+		t.Fatalf("unexpected inbox sync result: %+v", inboxSync)
 	}
 }

@@ -1,5 +1,5 @@
 import PocketBase, { LocalAuthStore } from "pocketbase";
-import { retryReadFetch } from "@pocketcontext/ui-kit";
+import { retryReadFetch } from "./kit";
 
 export const STORAGE_KEY = "pocketcontext.mail.reader.auth";
 const DEFAULT_ORIGIN = "http://127.0.0.1:8111";

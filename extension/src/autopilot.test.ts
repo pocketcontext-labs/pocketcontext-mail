@@ -6,7 +6,7 @@ import {
   derivePopupControls,
   SerializedBatchQueue,
   type QueueStorage,
-} from "@pocketcontext/ext-kit";
+} from "./kit";
 import {
   buildLiveThreadSummary,
   buildThreadWatermark,

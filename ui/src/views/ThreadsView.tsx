@@ -10,7 +10,7 @@ import {
   StickyNote,
   X,
 } from "lucide-react";
-import { attachBottomAnchor, buildHashRoute } from "@pocketcontext/ui-kit";
+import { attachBottomAnchor, buildHashRoute } from "../kit";
 import {
   api,
   buildGmailThreadUrl,

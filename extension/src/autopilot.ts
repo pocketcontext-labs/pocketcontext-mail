@@ -3,7 +3,7 @@
  *
  * Invariants (pocketcontext-mail.spec.yaml):
  * - NO Safe throttle, NO 25/day daily limit.
- * - Uses `shouldSkipUnchangedThread` from `@pocketcontext/ext-kit`:
+ * - Uses `shouldSkipUnchangedThread` from `./kit`:
  *   respects `skipUnchanged`, handles midnight rollover, and NEVER skips
  *   previously-empty threads (`messageCount === 0`).
  * - Immediately trips circuit breaker on Google login / challenge redirects.
@@ -12,7 +12,7 @@ import {
   shouldSkipUnchangedThread,
   type LiveThreadSummary,
   type TrackedThreadWatermark,
-} from "@pocketcontext/ext-kit";
+} from "./kit";
 import type { ExtractedInboxRow } from "./dom";
 import type { TrackedThreadsMap } from "./types";
 
@@ -134,7 +134,7 @@ export function buildThreadWatermark(
 }
 
 /**
- * Wraps `@pocketcontext/ext-kit`'s `shouldSkipUnchangedThread` so Gmail
+ * Wraps `./kit`'s `shouldSkipUnchangedThread` so Gmail
  * Autopilot never skips previously-empty threads (`messageCount === 0`) and
  * stays midnight-safe across relative time labels.
  */

@@ -1,7 +1,7 @@
 import {
   extractCleanTextWithEmoji,
   parseLocaleNumericDate,
-} from "@pocketcontext/ext-kit";
+} from "./kit";
 import type {
   IngestAttachment,
   IngestBatchPayload,
@@ -158,7 +158,7 @@ function applyAmPm(hour: number, ampm?: string): number {
 
 /**
  * Parses Gmail row dates and message timestamp titles into ISO-8601 UTC strings.
- * Uses `parseLocaleNumericDate` from `@pocketcontext/ext-kit` for numeric dates
+ * Uses `parseLocaleNumericDate` from `./kit` for numeric dates
  * (`12/07/2026`, `27/12/2026`) with anti-future-date protection.
  */
 export function parseGmailDateLabel(raw: string | null | undefined, now: Date = new Date()): string {

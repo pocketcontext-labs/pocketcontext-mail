@@ -189,6 +189,10 @@ func CreateSyncRequest(app core.App, input map[string]any) (SyncRequestResult, e
 		} else {
 			targetURL = "https://mail.google.com/mail/u/0/#all"
 		}
+	case "inbox", "sent", "all":
+		surface = rt
+		rt = "surface"
+		targetURL = "https://mail.google.com/mail/u/0/#" + surface
 	case "surface":
 		switch surface {
 		case "", "inbox":

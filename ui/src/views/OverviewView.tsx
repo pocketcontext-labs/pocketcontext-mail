@@ -11,7 +11,7 @@ import {
   Trash2,
   Users,
 } from "lucide-react";
-import { buildHashRoute } from "@pocketcontext/ui-kit";
+import { buildHashRoute } from "../kit";
 import {
   api,
   errorMessage,

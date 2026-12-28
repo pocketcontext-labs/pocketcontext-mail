@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { dataUriToBlobUrl } from "@pocketcontext/ui-kit";
+import { dataUriToBlobUrl } from "../kit";
 
 const TINT_CLASSES = [
   "bg-[var(--pc-accent-soft)] text-[var(--pc-accent)]",
@@ -40,7 +40,7 @@ function stableHash(input: string): number {
  * CSP-safe avatar component.
  *
  * Converts inline `data:image/*` payloads into `blob:` ObjectURLs via
- * `@pocketcontext/ui-kit` (`dataUriToBlobUrl` / `URL.createObjectURL`) so
+ * `../kit` (`dataUriToBlobUrl` / `URL.createObjectURL`) so
  * raw `data:` URIs are NEVER placed in `<img src>` under Drop's strict
  * `img-src 'self' blob:` CSP.
  */

@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { buildHashRoute, parseHashRoute } from "@pocketcontext/ui-kit";
+import { buildHashRoute, parseHashRoute } from "./kit";
 import { api } from "./api";
 import Brand from "./Brand";
 import Help from "./Help";

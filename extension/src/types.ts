@@ -1,4 +1,4 @@
-import type { TrackedThreadWatermark } from "@pocketcontext/ext-kit";
+import type { TrackedThreadWatermark } from "./kit";
 
 export interface IngestContact {
   email: string;
