@@ -25,6 +25,17 @@ import {
 import Avatar from "../components/Avatar";
 import Help, { PageExplainer } from "../Help";
 
+function cleanEmailDisplayText(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => line.replace(/^[ \t]+/, "").replace(/[ \t]+$/, ""))
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export type ThreadFilter = "all" | "inbox" | "starred" | "archived";
 
 const FILTERS: Array<{ id: ThreadFilter; label: string }> = [
@@ -109,9 +120,13 @@ export default function ThreadsView({
   useEffect(() => {
     const container = messagesRef.current;
     if (!container || messages.length === 0) return;
+    // Email messages can be tall: anchor at the START (top) of the highlighted
+    // message or the latest message in the thread instead of the footer.
+    const targetId = highlightedMsgId || messages[messages.length - 1]?.id;
     return attachBottomAnchor(container, {
       settleMs: 900,
-      targetMessageId: highlightedMsgId,
+      targetMessageId: targetId,
+      align: "message-start",
     });
   }, [selectedThreadId, messages, highlightedMsgId]);
 
@@ -459,7 +474,7 @@ export default function ThreadsView({
                         </div>
 
                         <div className="text-sm leading-relaxed text-[var(--pc-text)] whitespace-pre-wrap break-words">
-                          {msg.body || "(empty message body)"}
+                          {cleanEmailDisplayText(msg.body) || "(empty message body)"}
                         </div>
 
                         {msg.quoted_body?.trim() && (
@@ -469,7 +484,7 @@ export default function ThreadsView({
                               <span>Quoted reply</span>
                             </summary>
                             <pre className="mt-2 mb-0 whitespace-pre-wrap break-words font-sans text-[var(--pc-text-muted)] leading-relaxed">
-                              {msg.quoted_body}
+                              {cleanEmailDisplayText(msg.quoted_body)}
                             </pre>
                           </details>
                         )}
