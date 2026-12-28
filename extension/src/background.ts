@@ -155,6 +155,103 @@ const chromeQueueStorage: QueueStorage<IngestBatchPayload> = {
 
 let lastFlushUpserted = 0;
 let lastFlushSentItems = 0;
+const avatarDataCache = new Map<string, string>();
+const MAX_AVATAR_CACHE = 400;
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(bin);
+}
+
+async function fetchAndShrinkGmailAvatar(rawUrl: string): Promise<string> {
+  const url = (rawUrl || "").trim();
+  if (/^data:image\/(webp|jpeg|png);base64,/i.test(url)) {
+    return url.length <= 44_000 ? url : "";
+  }
+  if (!/^https:\/\/[^/]*googleusercontent\.com\//i.test(url)) return "";
+  const cached = avatarDataCache.get(url);
+  if (cached !== undefined) return cached;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const resp = await fetch(url, { signal: controller.signal, credentials: "omit" });
+    if (!resp.ok) {
+      avatarDataCache.set(url, "");
+      return "";
+    }
+    const blob = await resp.blob();
+    if (!blob.size || blob.size > 4_000_000) {
+      avatarDataCache.set(url, "");
+      return "";
+    }
+    let outBlob: Blob = blob;
+    let mime = blob.type || "image/jpeg";
+    if (typeof createImageBitmap === "function" && typeof OffscreenCanvas !== "undefined") {
+      const bitmap = await createImageBitmap(blob);
+      try {
+        const size = 96;
+        const canvas = new OffscreenCanvas(size, size);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          const side = Math.min(bitmap.width, bitmap.height);
+          const sx = Math.floor((bitmap.width - side) / 2);
+          const sy = Math.floor((bitmap.height - side) / 2);
+          ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+          try {
+            outBlob = await canvas.convertToBlob({ type: "image/webp", quality: 0.78 });
+            mime = "image/webp";
+          } catch {
+            outBlob = await canvas.convertToBlob({ type: "image/jpeg", quality: 0.8 });
+            mime = "image/jpeg";
+          }
+        }
+      } finally {
+        bitmap.close();
+      }
+    }
+    if (mime !== "image/webp" && mime !== "image/jpeg" && mime !== "image/png") {
+      avatarDataCache.set(url, "");
+      return "";
+    }
+    const buf = new Uint8Array(await outBlob.arrayBuffer());
+    if (buf.length < 24 || buf.length > 34_000) {
+      avatarDataCache.set(url, "");
+      return "";
+    }
+    const dataUri = `data:${mime};base64,${bytesToBase64(buf)}`;
+    if (avatarDataCache.size >= MAX_AVATAR_CACHE) {
+      const oldest = avatarDataCache.keys().next().value;
+      if (oldest) avatarDataCache.delete(oldest);
+    }
+    avatarDataCache.set(url, dataUri);
+    return dataUri;
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function hydrateBatchAvatars(batch: IngestBatchPayload): Promise<IngestBatchPayload> {
+  const contacts = batch.contacts;
+  if (!contacts || contacts.length === 0) return batch;
+  const targets = contacts.filter((c) => c.avatar_url && !c.avatar_data).slice(0, 12);
+  if (targets.length === 0) return batch;
+  await Promise.all(
+    targets.map(async (c) => {
+      if (!c.avatar_url) return;
+      const dataUri = await fetchAndShrinkGmailAvatar(c.avatar_url);
+      if (dataUri) c.avatar_data = dataUri;
+      delete c.avatar_url;
+    }),
+  );
+  return batch;
+}
 
 async function postBatchToServer(
   batch: IngestBatchPayload,
@@ -167,6 +264,7 @@ async function postBatchToServer(
     return { ok: false, statusCode: 0, error: "Capture is paused." };
   }
 
+  const hydrated = await hydrateBatchAvatars(batch);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25_000);
   try {
@@ -176,7 +274,7 @@ async function postBatchToServer(
         "Content-Type": "application/json",
         [INGEST_TOKEN_HEADER]: cfg.ingestToken,
       },
-      body: JSON.stringify(batch),
+      body: JSON.stringify(hydrated),
       signal: controller.signal,
     });
     const text = await resp.text();

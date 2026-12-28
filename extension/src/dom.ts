@@ -382,6 +382,11 @@ export function inspectInboxRows(
     }
 
     const labels = extractLabels(row, ".av, .at");
+    if (view === "inbox" && !labels.some((l) => l.toLowerCase() === "inbox")) {
+      labels.unshift("Inbox");
+    } else if (view === "sent" && !labels.some((l) => l.toLowerCase() === "sent")) {
+      labels.unshift("Sent");
+    }
     const hasInboxLabel = labels.some((l) => l.toLowerCase() === "inbox");
     const isArchived = view === "all" && !hasInboxLabel;
     const isStarred = isStarredWithin(row);
@@ -571,7 +576,7 @@ export function extractOpenThread(
   const messages: IngestMessage[] = [];
   let latestSentAt = "";
 
-  const recordContact = (email: string, name: string, seenAt: string) => {
+  const recordContact = (email: string, name: string, seenAt: string, avatarUrl = "") => {
     if (!email) return;
     const cleanName = name && name.toLowerCase() !== "me" && name.toLowerCase() !== email ? name : "";
     if (!participantSeen.has(email)) {
@@ -579,10 +584,16 @@ export function extractOpenThread(
       participantNames.push(cleanName || email);
     }
     const prev = contactMap.get(email);
+    const validAvatar =
+      /^https:\/\/[^/]*googleusercontent\.com\//i.test(avatarUrl) &&
+      !/profile_mask/i.test(avatarUrl)
+        ? avatarUrl
+        : "";
     contactMap.set(email, {
       email,
       display_name: cleanName || prev?.display_name || undefined,
       domain: domainFromEmail(email) || prev?.domain || undefined,
+      avatar_url: validAvatar || prev?.avatar_url || undefined,
       last_seen_at: seenAt || prev?.last_seen_at || undefined,
     });
   };
@@ -637,7 +648,11 @@ export function extractOpenThread(
     }
 
     if (senderEmail) {
-      recordContact(senderEmail, senderName, sentAt);
+      const avatarImg = el.querySelector<HTMLImageElement>(
+        "img.ajn[src*='googleusercontent.com'], img[src*='googleusercontent.com']",
+      );
+      const senderAvatarUrl = (avatarImg?.getAttribute("src") || "").trim();
+      recordContact(senderEmail, senderName, sentAt, senderAvatarUrl);
     }
 
     const { body, quoted_body } = extractBodyAndQuoted(el);

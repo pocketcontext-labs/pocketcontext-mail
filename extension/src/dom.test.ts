@@ -47,7 +47,7 @@ describe("Gmail Web DOM extractors (happy-dom fixtures)", () => {
     expect(t2.thread_key).toBe("17987654321000");
     expect(t2.subject).toBe("December Invoice #4821");
     expect(t2.snippet).toBe("Your invoice for $120.00 is ready");
-    expect(t2.labels).toEqual(["Finance"]);
+    expect(t2.labels).toEqual(["Inbox", "Finance"]);
     expect(t2.is_starred).toBe(false);
     expect(t2.is_archived).toBe(false); // in #inbox view
     expect(t2.list_order).toBe(2);
@@ -165,5 +165,39 @@ describe("Gmail Web DOM extractors (happy-dom fixtures)", () => {
     const parsedEu = parseGmailDateLabel("27/12/2026", FIXED_NOW);
     expect(new Date(parsedEu).getMonth()).toBe(11);
     expect(new Date(parsedEu).getDate()).toBe(27);
+
+    // Live Gmail Narrow No-Break Space (\u202f) date titles from real CDP recon
+    const parsedNarrowNbsp = parseGmailDateLabel("Mon, Dec 28, 2026, 9:10\u202fAM", FIXED_NOW);
+    expect(parsedNarrowNbsp).toBeTruthy();
+    expect(new Date(parsedNarrowNbsp).getFullYear()).toBe(2026);
+    expect(new Date(parsedNarrowNbsp).getMonth()).toBe(11);
+    expect(new Date(parsedNarrowNbsp).getDate()).toBe(28);
+  });
+
+  it("prefers h2.hP[data-legacy-thread-id] over opaque FMfcgz hash and extracts img.ajn sender avatar_url", () => {
+    const html = `<!doctype html><html><body>
+      <div role="main">
+        <h2 class="hP" data-thread-perm-id="thread-f:1885718305539493496" data-legacy-thread-id="1a2b6aced4220e78">Live Recon Thread</h2>
+        <div class="adn ads" data-message-id="#msg-f:1885718305539493496" data-legacy-message-id="1a2b6aced4220e78">
+          <img class="ajn ajo" src="https://lh3.googleusercontent.com/a-/ALV-UjXTestAvatar=s96-c" />
+          <span class="gD" email="sender@example.test" name="Sender Example">Sender Example</span>
+          <span class="g2" email="me@example.test" name="Me">me</span>
+          <span class="g3" title="Dec 27, 2026, 9:45\u202fAM">Sun, Dec 27, 9:45\u202fAM</span>
+          <div class="a3s aiL">Hello from live Gmail structure!</div>
+        </div>
+      </div>
+    </body></html>`;
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const res = extractOpenThread(
+      doc,
+      "#inbox/FMfcgzQjhdfNNRNGwRtCtDfXXzXnKbzn",
+      "https://mail.google.com/mail/u/0/#inbox/FMfcgzQjhdfNNRNGwRtCtDfXXzXnKbzn",
+      FIXED_NOW,
+    );
+    expect(res.thread?.thread_key).toBe("1a2b6aced4220e78");
+    expect(res.messages).toHaveLength(1);
+    expect(res.messages[0].message_uid).toBe("1a2b6aced4220e78");
+    const sender = res.contacts.find((c) => c.email === "sender@example.test");
+    expect(sender?.avatar_url).toBe("https://lh3.googleusercontent.com/a-/ALV-UjXTestAvatar=s96-c");
   });
 });
