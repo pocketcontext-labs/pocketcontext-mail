@@ -100,16 +100,16 @@ func TestLifecycleHooksConfirmReplicationAndThawCorrectly(t *testing.T) {
 		return out
 	}
 
-	fakeLitestream(t, s, `mail '{"db_path":"x","txid":7,"replica_txid":7,"duration_ms":1}'`)
+	fakeLitestream(t, s, `echo '{"db_path":"x","txid":7,"replica_txid":7,"duration_ms":1}'`)
 	out := outcome("/hooks/suspend", 200)
 	if !out.OK || out.Replication != "confirmed" || out.TXID != 7 || out.ReplicaTXID != 7 || s.draining || s.frozen != nil || stopped(t, writer.Process) {
 		t.Fatalf("suspend %+v draining=%v", out, s.draining)
 	}
 	// Unconfirmed: the replica is behind, the CLI fails, or the socket hangs.
 	for _, script := range []string{
-		`mail '{"txid":9,"replica_txid":8}'`,
-		`mail '{"txid":9}'`,
-		`mail 'failed to connect to control socket' >&2; exit 1`,
+		`echo '{"txid":9,"replica_txid":8}'`,
+		`echo '{"txid":9}'`,
+		`echo 'failed to connect to control socket' >&2; exit 1`,
 	} {
 		fakeLitestream(t, s, script)
 		for _, hook := range []string{"/hooks/suspend", "/hooks/terminate", "/control/sync"} {
@@ -130,7 +130,7 @@ func TestLifecycleHooksConfirmReplicationAndThawCorrectly(t *testing.T) {
 	}
 	s.hookTimeout = 9 * time.Second
 
-	fakeLitestream(t, s, `mail '{"txid":12,"replica_txid":12}'`)
+	fakeLitestream(t, s, `echo '{"txid":12,"replica_txid":12}'`)
 	out = outcome("/hooks/terminate", 200)
 	if out.Replication != "confirmed" || !s.draining || s.frozen != writer.Process || !stopped(t, writer.Process) {
 		t.Fatalf("terminate %+v", out)
