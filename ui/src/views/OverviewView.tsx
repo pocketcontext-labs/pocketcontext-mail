@@ -1,48 +1,60 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
+  Activity,
   Archive,
-  Check,
-  Copy,
-  KeyRound,
+  ArrowRight,
   Mail,
   MessageSquare,
-  Plus,
+  Plug,
+  Search,
   Star,
-  Trash2,
+  User,
   Users,
+  X,
 } from "lucide-react";
-import { buildHashRoute } from "../kit";
+import { buildHashRoute, navigateHash } from "../kit";
 import {
   api,
   errorMessage,
   formatShortDate,
   parseJsonStringList,
+  type GlobalSearchHit,
+  type GlobalSearchResponse,
   type MailOverview,
-  type MailTokenMeta,
 } from "../api";
+import Avatar from "../components/Avatar";
 import Help, { PageExplainer } from "../Help";
+import { HighlightedText } from "./SearchView";
+
+function quickHitHref(hit: GlobalSearchHit): string {
+  if (hit.type === "contact") {
+    return buildHashRoute(["contacts", hit.id]);
+  }
+  if (hit.type === "message") {
+    return buildHashRoute(["threads", hit.thread_id || hit.id], { msg: hit.id });
+  }
+  return buildHashRoute(["threads", hit.id]);
+}
 
 export default function OverviewView({ refreshTick }: { refreshTick: number }) {
   const [overview, setOverview] = useState<MailOverview | null>(null);
-  const [tokens, setTokens] = useState<MailTokenMeta[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tokenLabel, setTokenLabel] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createdToken, setCreatedToken] = useState("");
-  const [copiedKey, setCopiedKey] = useState("");
+
+  // Quick Global Search state
+  const [quickQuery, setQuickQuery] = useState("");
+  const [quickType, setQuickType] = useState("");
+  const [quickRes, setQuickRes] = useState<GlobalSearchResponse | null>(null);
+  const [quickLoading, setQuickLoading] = useState(false);
+  const quickSeqRef = useRef(0);
 
   useEffect(() => {
     let active = true;
     const load = async () => {
       try {
-        const [ov, tokList] = await Promise.all([
-          api.getOverview(),
-          api.listTokens().catch(() => [] as MailTokenMeta[]),
-        ]);
+        const ov = await api.getOverview();
         if (!active) return;
         setOverview(ov);
-        setTokens(tokList);
         setError("");
       } catch (e) {
         if (active) setError(errorMessage(e));
@@ -56,47 +68,34 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
     };
   }, [refreshTick]);
 
-  const copyText = async (key: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedKey(key);
-      window.setTimeout(() => setCopiedKey((prev) => (prev === key ? "" : prev)), 1800);
-    } catch {
-      // ignore clipboard restrictions
+  useEffect(() => {
+    const q = quickQuery.trim();
+    if (!q) {
+      setQuickRes(null);
+      setQuickLoading(false);
+      return;
     }
-  };
-
-  const onCreateToken = async (e: FormEvent) => {
-    e.preventDefault();
-    setCreating(true);
-    setError("");
-    try {
-      const label = tokenLabel.trim() || "Chrome Extension";
-      const res = await api.createToken(label);
-      setCreatedToken(res.token || "");
-      setTokenLabel("");
-      const updated = await api.listTokens().catch(() => tokens);
-      setTokens(updated);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  const onRevokeToken = async (id: string) => {
-    setError("");
-    try {
-      await api.revokeToken(id);
-      setTokens((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, active: false, revoked_at: new Date().toISOString() } : t)),
-      );
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  };
-
-  const serverUrl = typeof window !== "undefined" ? window.location.origin : "http://127.0.0.1:8111";
+    const seq = ++quickSeqRef.current;
+    setQuickLoading(true);
+    const timer = window.setTimeout(() => {
+      void api
+        .globalSearch({
+          query: q,
+          types: quickType ? [quickType] : undefined,
+          limit: 6,
+        })
+        .then((res) => {
+          if (seq === quickSeqRef.current) setQuickRes(res);
+        })
+        .catch(() => {
+          // non-blocking preview
+        })
+        .finally(() => {
+          if (seq === quickSeqRef.current) setQuickLoading(false);
+        });
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [quickQuery, quickType]);
 
   const stats = [
     {
@@ -108,7 +107,7 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
     {
       label: "Messages",
       value: overview?.messages ?? 0,
-      href: buildHashRoute(["search"]),
+      href: buildHashRoute(["search"], { type: "message" }),
       icon: MessageSquare,
     },
     {
@@ -125,6 +124,10 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
     },
   ];
 
+  const recentRuns = overview?.recent_runs || [];
+  const needsSetup = Boolean(overview && (overview.active_tokens ?? 0) === 0);
+  const totalQuickTypes = (quickRes?.facets?.types || []).reduce((acc, b) => acc + b.count, 0);
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -137,14 +140,31 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
       <PageExplainer id="page.overview" topic="overview" />
 
       {error && (
-        <p
-          role="alert"
-          className="rounded-lg px-3.5 py-2.5 text-sm bg-[var(--pc-danger-soft)] text-[var(--pc-danger)] m-0"
-        >
+        <div role="alert" className="pc-alert pc-alert--danger">
           {error}
-        </p>
+        </div>
       )}
 
+      {needsSetup && (
+        <div className="pc-alert pc-alert--accent flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Plug size={17} className="shrink-0" aria-hidden="true" />
+            <span className="text-xs sm:text-sm">
+              Connect the Chrome extension with a write-only ingest token to start passively
+              archiving Gmail Web.
+            </span>
+          </div>
+          <a
+            href={buildHashRoute(["connect"])}
+            className="pc-btn pc-btn--primary pc-btn--sm no-underline shrink-0"
+          >
+            <span>Set up Chrome &amp; MCP</span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </a>
+        </div>
+      )}
+
+      {/* 4 Clickable KPI Cards */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-3.5" aria-label="Archive statistics">
         {stats.map((item) => {
           const Icon = item.icon;
@@ -166,8 +186,194 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
         })}
       </section>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <section className="pc-card p-5 space-y-4 lg:col-span-7" aria-label="Recent threads">
+      {/* Quick Global Search Card */}
+      <section className="pc-card p-5 space-y-3" aria-label="Quick global search">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-base font-semibold m-0 flex items-center gap-1.5">
+            <Search size={16} className="text-[var(--pc-accent)]" aria-hidden="true" />
+            <span>Quick Global Search</span>
+            <Help topic="search" />
+          </h2>
+          <a
+            href={buildHashRoute(
+              ["search"],
+              quickQuery.trim() ? { q: quickQuery.trim() } : undefined,
+            )}
+            className="text-xs font-medium text-[var(--pc-accent)] hover:underline no-underline inline-flex items-center gap-1"
+          >
+            <span>Open faceted search (⌘K)</span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </a>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            navigateHash(
+              window,
+              ["search"],
+              quickQuery.trim() ? { q: quickQuery.trim() } : undefined,
+            );
+          }}
+          className="flex items-center gap-2"
+        >
+          <div className="relative flex-1">
+            <Search
+              size={15}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--pc-text-muted)] pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={quickQuery}
+              onChange={(e) => setQuickQuery(e.target.value)}
+              placeholder='Search threads, messages, contacts… e.g. from:alice label:Inbox "roadmap"'
+              aria-label="Quick global search"
+              className="pc-input !pl-9 !pr-8 text-sm"
+            />
+            {quickQuery && (
+              <button
+                type="button"
+                aria-label="Clear quick search"
+                onClick={() => {
+                  setQuickQuery("");
+                  setQuickType("");
+                }}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--pc-text-muted)] hover:text-[var(--pc-text)] cursor-pointer bg-transparent border-0 p-0.5"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <button type="submit" className="pc-btn pc-btn--primary pc-btn--sm h-9 px-4">
+            Search
+          </button>
+        </form>
+
+        {quickQuery.trim() && (
+          <div className="space-y-3 pt-1">
+            {quickRes && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setQuickType("")}
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border cursor-pointer transition-colors ${
+                    quickType === ""
+                      ? "bg-[var(--pc-accent)] text-[var(--pc-accent-text)] border-[var(--pc-accent)]"
+                      : "bg-[var(--pc-surface)] text-[var(--pc-text)] border-[var(--pc-border-strong)] hover:bg-[var(--pc-surface-subtle)]"
+                  }`}
+                >
+                  All ({totalQuickTypes})
+                </button>
+                {(quickRes.facets?.types || []).map((b) => (
+                  <button
+                    key={b.value}
+                    type="button"
+                    onClick={() => setQuickType(quickType === b.value ? "" : b.value)}
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold border cursor-pointer transition-colors ${
+                      quickType === b.value
+                        ? "bg-[var(--pc-accent)] text-[var(--pc-accent-text)] border-[var(--pc-accent)]"
+                        : "bg-[var(--pc-surface)] text-[var(--pc-text)] border-[var(--pc-border-strong)] hover:bg-[var(--pc-surface-subtle)]"
+                    }`}
+                  >
+                    {b.label} ({b.count})
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {quickLoading && !quickRes ? (
+              <p className="text-xs text-[var(--pc-text-muted)] m-0">Searching…</p>
+            ) : quickRes && quickRes.hits.length === 0 ? (
+              <p className="text-xs text-[var(--pc-text-muted)] m-0">
+                No matches for &ldquo;{quickQuery.trim()}&rdquo;.
+              </p>
+            ) : quickRes ? (
+              <div className="border border-[var(--pc-border)] rounded-lg divide-y divide-[var(--pc-border)] overflow-hidden">
+                {quickRes.hits.map((hit) => {
+                  const title =
+                    hit.type === "contact"
+                      ? hit.display_name || hit.email || "Contact"
+                      : hit.subject || "(no subject)";
+                  return (
+                    <a
+                      key={`${hit.type}:${hit.id}`}
+                      href={quickHitHref(hit)}
+                      className="flex items-start gap-3 p-3 no-underline hover:bg-[var(--pc-surface-subtle)] transition-colors text-inherit"
+                    >
+                      <div className="shrink-0 pt-0.5">
+                        {hit.type === "contact" ? (
+                          <Avatar
+                            src={hit.avatar_data}
+                            name={hit.display_name}
+                            email={hit.email}
+                            size={30}
+                          />
+                        ) : hit.type === "message" ? (
+                          <Avatar
+                            src={hit.sender_avatar_data}
+                            name={hit.sender_name}
+                            email={hit.sender_email}
+                            size={30}
+                          />
+                        ) : (
+                          <span className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[var(--pc-accent-soft)] text-[var(--pc-accent)]">
+                            <Mail size={14} aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="pc-chip pc-chip--neutral text-[10px] capitalize">
+                            {hit.type === "contact" && <User size={10} aria-hidden="true" />}
+                            {hit.type === "message" && (
+                              <MessageSquare size={10} aria-hidden="true" />
+                            )}
+                            {hit.type === "thread" && <Mail size={10} aria-hidden="true" />}
+                            <span>{hit.type}</span>
+                          </span>
+                          <span className="text-sm font-medium text-[var(--pc-text)] truncate">
+                            <HighlightedText text={title} terms={quickRes.highlight_terms} />
+                          </span>
+                          {hit.timestamp && (
+                            <span className="ml-auto text-[11px] text-[var(--pc-text-muted)] tabular-nums shrink-0">
+                              {formatShortDate(hit.timestamp)}
+                            </span>
+                          )}
+                        </div>
+                        {hit.snippet && (
+                          <p className="text-xs text-[var(--pc-text-muted)] m-0 line-clamp-1">
+                            <HighlightedText
+                              text={hit.snippet}
+                              terms={quickRes.highlight_terms}
+                            />
+                          </p>
+                        )}
+                      </div>
+                    </a>
+                  );
+                })}
+                {quickRes.total > quickRes.hits.length && (
+                  <a
+                    href={buildHashRoute(["search"], {
+                      q: quickQuery.trim(),
+                      ...(quickType ? { type: quickType } : {}),
+                    })}
+                    className="flex items-center justify-center gap-1.5 py-2.5 text-xs font-medium text-[var(--pc-accent)] hover:bg-[var(--pc-surface-subtle)] no-underline"
+                  >
+                    <span>See all {quickRes.total.toLocaleString()} results</span>
+                    <ArrowRight size={13} aria-hidden="true" />
+                  </a>
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </section>
+
+      {/* Recent Threads */}
+      <div className="space-y-5">
+        <section className="pc-card p-5 space-y-4" aria-label="Recent threads">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold m-0 flex items-center gap-1">
               <span>Recent Threads</span>
@@ -185,9 +391,12 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
             <p className="text-sm text-[var(--pc-text-muted)] m-0 py-4">Loading recent threads…</p>
           ) : !overview?.recent_threads.length ? (
             <div className="rounded-lg border border-dashed border-[var(--pc-border-strong)] p-5 text-center space-y-1.5">
-              <p className="text-sm font-medium text-[var(--pc-text)] m-0">No Gmail threads captured yet</p>
+              <p className="text-sm font-medium text-[var(--pc-text)] m-0">
+                No Gmail threads captured yet
+              </p>
               <p className="text-xs text-[var(--pc-text-muted)] m-0">
-                Create an extension token on the right and visit Gmail Web in Chrome to start archiving passively.
+                Configure your Chrome extension in Chrome &amp; MCP and visit Gmail Web to start
+                archiving passively.
               </p>
             </div>
           ) : (
@@ -221,7 +430,8 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
                           {thread.snippet ? ` — ${thread.snippet}` : ""}
                         </span>
                         <span className="pc-chip pc-chip--neutral shrink-0">
-                          {thread.message_count || 1} {thread.message_count === 1 ? "msg" : "msgs"}
+                          {thread.message_count || 1}{" "}
+                          {thread.message_count === 1 ? "msg" : "msgs"}
                         </span>
                       </div>
                       {labels.length > 0 && (
@@ -241,116 +451,76 @@ export default function OverviewView({ refreshTick }: { refreshTick: number }) {
           )}
         </section>
 
-        <section className="pc-card p-5 space-y-4 lg:col-span-5" aria-label="Chrome extension setup">
-          <div className="space-y-1">
-            <h2 className="text-base font-semibold m-0 flex items-center gap-1">
-              <KeyRound size={16} className="text-[var(--pc-accent)]" aria-hidden="true" />
-              <span>Extension Setup</span>
-              <Help topic="tokens" />
+        {/* Recent Capture Batches */}
+        <section
+          className="pc-card p-5 space-y-4"
+          aria-label="Recent capture batches"
+        >
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <h2 className="text-base font-semibold m-0 flex items-center gap-1.5">
+              <Activity size={16} className="text-[var(--pc-accent)]" aria-hidden="true" />
+              <span>Recent Capture Batches</span>
             </h2>
-            <p className="text-xs text-[var(--pc-text-muted)] m-0">
-              Generate a write-only token for the PocketContext Mail Chrome extension.
-            </p>
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="block text-xs font-medium text-[var(--pc-text-muted)]">
-              Server URL
-            </label>
-            <div className="flex items-center gap-2">
-              <input type="text" readOnly value={serverUrl} className="pc-input font-mono text-xs" />
-              <button
-                type="button"
-                className="pc-btn pc-btn--secondary pc-btn--sm"
-                onClick={() => void copyText("server", serverUrl)}
-              >
-                {copiedKey === "server" ? <Check size={14} /> : <Copy size={14} />}
-                <span>{copiedKey === "server" ? "Copied" : "Copy"}</span>
-              </button>
-            </div>
-          </div>
-
-          <form onSubmit={onCreateToken} className="flex items-center gap-2">
-            <input
-              type="text"
-              value={tokenLabel}
-              onChange={(e) => setTokenLabel(e.target.value)}
-              placeholder="Token label (e.g. Work Chrome)"
-              className="pc-input text-xs"
-            />
-            <button type="submit" disabled={creating} className="pc-btn pc-btn--primary pc-btn--sm">
-              <Plus size={14} />
-              <span>{creating ? "Creating…" : "Create"}</span>
-            </button>
-          </form>
-
-          {createdToken && (
-            <div
-              role="status"
-              className="rounded-lg border border-[var(--pc-accent)] bg-[var(--pc-accent-soft)] p-3 space-y-2"
+            <a
+              href={buildHashRoute(["connect"])}
+              className="pc-btn pc-btn--secondary pc-btn--sm no-underline"
             >
-              <div className="text-xs font-semibold text-[var(--pc-accent)]">
-                New ingest token (shown once — copy now):
-              </div>
-              <div className="flex items-center gap-2">
-                <code className="text-xs break-all flex-1 text-[var(--pc-text)]">{createdToken}</code>
-                <button
-                  type="button"
-                  className="pc-btn pc-btn--primary pc-btn--sm"
-                  onClick={() => void copyText("new-token", createdToken)}
-                >
-                  {copiedKey === "new-token" ? <Check size={13} /> : <Copy size={13} />}
-                  <span>{copiedKey === "new-token" ? "Copied" : "Copy"}</span>
-                </button>
-              </div>
+              <Plug size={13} aria-hidden="true" />
+              <span>Configure Chrome Extension</span>
+            </a>
+          </div>
+
+          {loading && !overview ? (
+            <p className="text-sm text-[var(--pc-text-muted)] m-0 py-4">
+              Loading capture batches…
+            </p>
+          ) : recentRuns.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-[var(--pc-border-strong)] p-5 text-center space-y-2">
+              <p className="text-sm font-medium text-[var(--pc-text)] m-0">
+                No capture batches recorded yet
+              </p>
+              <p className="text-xs text-[var(--pc-text-muted)] m-0">
+                Once your Chrome extension is connected, every passive Gmail Web capture batch
+                appears here.
+              </p>
+            </div>
+          ) : (
+            <div className="overflow-x-auto border border-[var(--pc-border)] rounded-lg">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[var(--pc-border)] bg-[var(--pc-surface-subtle)] text-[var(--pc-text-muted)]">
+                    <th className="py-2 px-3 font-semibold">Surface</th>
+                    <th className="py-2 px-3 font-semibold text-right">Upserted</th>
+                    <th className="py-2 px-3 font-semibold text-right">Skipped</th>
+                    <th className="py-2 px-3 font-semibold text-right">Time</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--pc-border)]">
+                  {recentRuns.map((run) => (
+                    <tr key={run.id} className="hover:bg-[var(--pc-surface-subtle)]/40">
+                      <td className="py-2 px-3">
+                        <div className="font-medium text-[var(--pc-text)] capitalize">
+                          {run.surface || "inbox"}
+                        </div>
+                        <div className="text-[11px] text-[var(--pc-text-muted)]">
+                          {run.source || "extension"}
+                        </div>
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums font-medium text-[var(--pc-text)]">
+                        {run.items_upserted}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums text-[var(--pc-text-muted)]">
+                        {run.items_skipped}
+                      </td>
+                      <td className="py-2 px-3 text-right tabular-nums text-[var(--pc-text-muted)] whitespace-nowrap">
+                        {formatShortDate(run.created)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           )}
-
-          <div className="space-y-2">
-            <div className="text-xs font-medium text-[var(--pc-text-muted)]">
-              Ingest Tokens ({tokens.filter((t) => t.active && !t.revoked_at).length} active)
-            </div>
-            {tokens.length === 0 ? (
-              <p className="text-xs text-[var(--pc-text-muted)] m-0">
-                No tokens created yet.
-              </p>
-            ) : (
-              <ul className="list-none p-0 m-0 space-y-2">
-                {tokens.map((tok) => {
-                  const revoked = !tok.active || Boolean(tok.revoked_at);
-                  return (
-                    <li
-                      key={tok.id}
-                      className="flex items-center justify-between gap-2 rounded-lg border border-[var(--pc-border)] px-3 py-2 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <div className="font-medium text-[var(--pc-text)] truncate">
-                          {tok.label || "Chrome Extension"}
-                        </div>
-                        <div className="text-[var(--pc-text-muted)] font-mono text-[11px] truncate">
-                          {tok.token_prefix}…
-                          {tok.last_used_at ? ` · used ${formatShortDate(tok.last_used_at)}` : ""}
-                        </div>
-                      </div>
-                      {revoked ? (
-                        <span className="pc-chip pc-chip--neutral">Revoked</span>
-                      ) : (
-                        <button
-                          type="button"
-                          className="pc-btn pc-btn--danger-soft pc-btn--sm"
-                          onClick={() => void onRevokeToken(tok.id)}
-                          aria-label={`Revoke ${tok.label || tok.token_prefix}`}
-                        >
-                          <Trash2 size={13} />
-                          <span>Revoke</span>
-                        </button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
         </section>
       </div>
     </div>

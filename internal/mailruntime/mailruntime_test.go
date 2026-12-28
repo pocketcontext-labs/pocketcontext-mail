@@ -469,3 +469,71 @@ func TestReadAndWriteOpsParity(t *testing.T) {
 		t.Fatalf("unexpected inbox sync result: %+v", inboxSync)
 	}
 }
+
+func TestMessageSenderAvatarResolution(t *testing.T) {
+	app := newTestApp(t)
+	avatar := "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+
+	_, err := IngestBatch(app, IngestBatchRequest{
+		Surface: "thread",
+		Contacts: []IngestContact{
+			{
+				Email:       "Grace@Hopper.DEV",
+				DisplayName: "Grace Hopper",
+				AvatarData:  avatar,
+			},
+		},
+		Threads: []IngestThread{
+			{
+				ThreadKey:     "FMfcgzAvatar01",
+				Subject:       "Compiler Notes",
+				LastMessageAt: "2026-12-28T08:00:00Z",
+			},
+		},
+		Messages: []IngestMessage{
+			{
+				ThreadKey:   "FMfcgzAvatar01",
+				MessageUID:  "msg_av_1",
+				SenderEmail: "grace@hopper.dev",
+				SenderName:  "Grace Hopper",
+				Body:        "Found a moth in relay #70.",
+				SentAt:      "2026-12-28T08:00:00Z",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("ingest failed: %v", err)
+	}
+
+	thID := mirror.RecordID("threads", mirror.CanonicalKey("gm", "FMfcgzAvatar01"))
+	tGetAny, err := DispatchRead(app, "thread.get", map[string]any{"id": thID})
+	if err != nil {
+		t.Fatalf("thread.get failed: %v", err)
+	}
+	msgs := tGetAny.(map[string]any)["messages"].([]map[string]any)
+	if len(msgs) != 1 {
+		t.Fatalf("expected 1 message, got %d", len(msgs))
+	}
+	if msgs[0]["sender_avatar_data"] != avatar {
+		t.Fatalf("expected sender_avatar_data resolved on thread.get message, got %q", msgs[0]["sender_avatar_data"])
+	}
+
+	// Verify message.get and message.list also resolve sender_avatar_data.
+	msgID := msgs[0]["id"].(string)
+	mGetAny, err := DispatchRead(app, "message.get", map[string]any{"id": msgID})
+	if err != nil {
+		t.Fatalf("message.get failed: %v", err)
+	}
+	if mGetAny.(map[string]any)["message"].(map[string]any)["sender_avatar_data"] != avatar {
+		t.Fatalf("expected sender_avatar_data on message.get")
+	}
+
+	mListAny, err := DispatchRead(app, "message.list", map[string]any{"thread_id": thID})
+	if err != nil {
+		t.Fatalf("message.list failed: %v", err)
+	}
+	listMsgs := mListAny.(map[string]any)["messages"].([]map[string]any)
+	if len(listMsgs) != 1 || listMsgs[0]["sender_avatar_data"] != avatar {
+		t.Fatalf("expected sender_avatar_data on message.list")
+	}
+}

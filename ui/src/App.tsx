@@ -2,30 +2,38 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   Download,
+  ExternalLink,
   LayoutDashboard,
   LogOut,
   Mail,
   Menu,
   Moon,
   PanelLeft,
+  Plug,
   Search,
   Sun,
   Users,
   X,
 } from "lucide-react";
-import { buildHashRoute, parseHashRoute } from "./kit";
-import { api } from "./api";
+import {
+  buildHashRoute,
+  navigateHash,
+  parseHashRoute,
+  registerGlobalSearchShortcut,
+} from "./kit";
+import { api, buildGmailThreadUrl, type MailContact, type MailThread } from "./api";
 import Brand from "./Brand";
 import Help from "./Help";
 import SignIn from "./SignIn";
 import { useColorScheme } from "./theme";
+import ConnectView from "./views/ConnectView";
 import ContactsView from "./views/ContactsView";
 import GuideView from "./views/GuideView";
 import OverviewView from "./views/OverviewView";
 import SearchView from "./views/SearchView";
 import ThreadsView, { type ThreadFilter } from "./views/ThreadsView";
 
-type TopSection = "overview" | "threads" | "contacts" | "search" | "guide";
+type TopSection = "overview" | "search" | "threads" | "contacts" | "connect" | "guide";
 
 const NAV_ITEMS: Array<{
   id: TopSection;
@@ -34,9 +42,10 @@ const NAV_ITEMS: Array<{
   icon: typeof LayoutDashboard;
 }> = [
   { id: "overview", label: "Overview", href: buildHashRoute([]), icon: LayoutDashboard },
+  { id: "search", label: "Search", href: buildHashRoute(["search"]), icon: Search },
   { id: "threads", label: "Threads", href: buildHashRoute(["threads"]), icon: Mail },
   { id: "contacts", label: "Contacts", href: buildHashRoute(["contacts"]), icon: Users },
-  { id: "search", label: "Search", href: buildHashRoute(["search"]), icon: Search },
+  { id: "connect", label: "Chrome & MCP", href: buildHashRoute(["connect"]), icon: Plug },
   { id: "guide", label: "Guide", href: buildHashRoute(["guide"]), icon: BookOpen },
 ];
 
@@ -57,6 +66,8 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [backupError, setBackupError] = useState("");
   const [refreshTick, setRefreshTick] = useState(0);
+  const [activeThread, setActiveThread] = useState<MailThread | null>(null);
+  const [activeContact, setActiveContact] = useState<MailContact | null>(null);
   const lastSilentRefreshRef = useRef(0);
 
   useEffect(() => {
@@ -76,6 +87,19 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
+  // Global Cmd+K / Ctrl+K shortcut to open faceted Global Search.
+  useEffect(() => {
+    if (!signedIn) return;
+    return registerGlobalSearchShortcut(() => {
+      navigateHash(window, ["search"]);
+      setHash(readCurrentHash());
+      const searchInput = document.querySelector<HTMLInputElement>(
+        'input[aria-label="Global search"]',
+      );
+      searchInput?.focus();
+    });
+  }, [signedIn]);
+
   // Silent background refresh whenever the user returns to this browser tab.
   useEffect(() => {
     if (!signedIn) return;
@@ -94,26 +118,56 @@ export default function App() {
     if (restored) setHash(restored);
   }, []);
 
-  if (!signedIn) {
-    return <SignIn onHashRestored={handleHashRestored} />;
-  }
-
   const route = parseHashRoute(hash);
   const first = route.segments[0] || "";
   const second = route.segments[1];
 
   const section: TopSection =
-    first === "threads"
-      ? "threads"
-      : first === "contacts"
-        ? "contacts"
-        : first === "search"
-          ? "search"
-          : first === "guide"
-            ? "guide"
-            : "overview";
+    first === "search"
+      ? "search"
+      : first === "threads"
+        ? "threads"
+        : first === "contacts"
+          ? "contacts"
+          : first === "connect"
+            ? "connect"
+            : first === "guide"
+              ? "guide"
+              : "overview";
 
-  const currentLabel = NAV_ITEMS.find((n) => n.id === section)?.label || "Overview";
+  useEffect(() => {
+    if (section !== "threads" || !second) setActiveThread(null);
+    if (section !== "contacts" || !second) setActiveContact(null);
+  }, [section, second]);
+
+  if (!signedIn) {
+    return <SignIn onHashRestored={handleHashRestored} />;
+  }
+
+  const currentNav = NAV_ITEMS.find((n) => n.id === section) || NAV_ITEMS[0];
+  const detailCrumb =
+    section === "threads" && second && activeThread
+      ? activeThread.subject || "(no subject)"
+      : section === "contacts" && second && activeContact
+        ? activeContact.display_name || activeContact.email
+        : "";
+
+  const handleTopbarOpenGmail = () => {
+    if (section === "threads" && activeThread) {
+      const url = buildGmailThreadUrl(activeThread);
+      void api
+        .requestSync({
+          resource_type: "thread",
+          resource_id: activeThread.id,
+          thread_key: activeThread.thread_key,
+          gmail_url: url,
+        })
+        .catch(() => {});
+      window.open(url, "_blank", "noopener,noreferrer");
+      return;
+    }
+    window.open("https://mail.google.com/mail/u/0/#inbox", "_blank", "noopener,noreferrer");
+  };
 
   const sidebarContent = (isDrawer: boolean) => (
     <div className="flex flex-col h-full">
@@ -250,9 +304,57 @@ export default function App() {
               <span className="hidden sm:inline opacity-45" aria-hidden="true">
                 /
               </span>
-              <span className="font-semibold text-[var(--pc-text)] truncate">{currentLabel}</span>
+              {detailCrumb ? (
+                <>
+                  <a
+                    href={currentNav.href}
+                    className="shrink-0 text-[var(--pc-text-muted)] hover:text-[var(--pc-text)] no-underline"
+                  >
+                    {currentNav.label}
+                  </a>
+                  <span className="opacity-45 shrink-0" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="font-semibold text-[var(--pc-text)] truncate">
+                    {detailCrumb}
+                  </span>
+                </>
+              ) : (
+                <span className="font-semibold text-[var(--pc-text)] truncate">
+                  {currentNav.label}
+                </span>
+              )}
             </nav>
             <Help topic={section} />
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {section !== "search" && (
+              <a
+                href={buildHashRoute(["search"])}
+                className="pc-btn pc-btn--ghost pc-btn--sm no-underline"
+                title="Open faceted Global Search (⌘K)"
+              >
+                <Search size={14} aria-hidden="true" />
+                <span className="hidden sm:inline">Search</span>
+                <kbd className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded border border-[var(--pc-border-strong)] bg-[var(--pc-surface-subtle)] text-[var(--pc-text-muted)]">
+                  ⌘K
+                </kbd>
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={handleTopbarOpenGmail}
+              className="pc-btn pc-btn--secondary pc-btn--sm"
+              title={
+                section === "threads" && activeThread
+                  ? "Open this thread in Gmail Web and queue a priority sync"
+                  : "Open Gmail Web"
+              }
+            >
+              <span className="hidden sm:inline">Open in Gmail</span>
+              <ExternalLink size={13} aria-hidden="true" />
+            </button>
           </div>
         </header>
 
@@ -264,20 +366,24 @@ export default function App() {
 
         <main className="flex-1 w-full max-w-[1440px] mx-auto px-4 md:px-6 py-5">
           {section === "overview" && <OverviewView refreshTick={refreshTick} />}
+          {section === "search" && <SearchView hash={hash} refreshTick={refreshTick} />}
           {section === "threads" && (
             <ThreadsView
               selectedThreadId={second}
               filter={parseThreadFilter(route.query.filter)}
               highlightedMsgId={route.query.msg}
               refreshTick={refreshTick}
+              onActiveThreadChange={setActiveThread}
             />
           )}
           {section === "contacts" && (
-            <ContactsView selectedContactId={second} refreshTick={refreshTick} />
+            <ContactsView
+              selectedContactId={second}
+              refreshTick={refreshTick}
+              onActiveContactChange={setActiveContact}
+            />
           )}
-          {section === "search" && (
-            <SearchView initialQuery={route.query.q || ""} refreshTick={refreshTick} />
-          )}
+          {section === "connect" && <ConnectView refreshTick={refreshTick} />}
           {section === "guide" && <GuideView highlightedTopic={route.query.topic} />}
         </main>
       </div>

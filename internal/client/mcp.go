@@ -222,8 +222,8 @@ func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.Publ
 }
 
 type mcpMailReadInput struct {
-	Op    string         `json:"op" jsonschema:"overview, workspace.info, thread.list, thread.get, contact.list, contact.get, message.list, message.get, search, ingest.runs, enrichment.queue, sync.list, token.list, or settings.get"`
-	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. id, thread_key, email, query, label, archived [all|active|only], starred [true|false], domain, scope, limit, offset)"`
+	Op    string         `json:"op" jsonschema:"overview, workspace.info, thread.list, thread.get, contact.list, contact.get, message.list, message.get, search, search.global, ingest.runs, enrichment.queue, sync.list, token.list, or settings.get"`
+	Input map[string]any `json:"input,omitempty" jsonschema:"operation parameters (e.g. id, thread_key, email, query, types, date, label, starred, archived, with_attachments, with_notes, from_me, sort, domain, scope, limit, offset)"`
 }
 
 type mcpMailWriteInput struct {

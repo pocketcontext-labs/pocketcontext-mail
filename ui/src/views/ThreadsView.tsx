@@ -50,11 +50,13 @@ export default function ThreadsView({
   filter,
   highlightedMsgId,
   refreshTick,
+  onActiveThreadChange,
 }: {
   selectedThreadId?: string;
   filter: ThreadFilter;
   highlightedMsgId?: string;
   refreshTick: number;
+  onActiveThreadChange?: (thread: MailThread | null) => void;
 }) {
   const [threads, setThreads] = useState<MailThread[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -94,6 +96,7 @@ export default function ThreadsView({
     if (!selectedThreadId) {
       setActiveThread(null);
       setMessages([]);
+      onActiveThreadChange?.(null);
       return;
     }
     let active = true;
@@ -104,6 +107,7 @@ export default function ThreadsView({
         if (!active) return;
         setActiveThread(detail.thread);
         setMessages(detail.messages);
+        onActiveThreadChange?.(detail.thread);
         setError("");
       } catch (e) {
         if (active) setError(errorMessage(e));
@@ -115,7 +119,7 @@ export default function ThreadsView({
     return () => {
       active = false;
     };
-  }, [selectedThreadId, refreshTick]);
+  }, [selectedThreadId, refreshTick, onActiveThreadChange]);
 
   useEffect(() => {
     const container = messagesRef.current;

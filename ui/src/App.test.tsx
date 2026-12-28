@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { validateHelpRegistry } from "./kit";
-import { api } from "./api";
+import { api, type GlobalSearchResponse } from "./api";
 import App from "./App";
 import Avatar, { unicodeInitials } from "./components/Avatar";
 import { MAIL_HELP_REGISTRY, REQUIRED_HELP_TOPICS } from "./helpContent";
@@ -9,9 +9,88 @@ import { MAIL_HELP_REGISTRY, REQUIRED_HELP_TOPICS } from "./helpContent";
 const SAMPLE_PNG_DATA_URI =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
+const SAMPLE_GLOBAL_SEARCH_RESPONSE: GlobalSearchResponse = {
+  query: "roadmap",
+  took_ms: 3,
+  total: 3,
+  has_more: false,
+  highlight_terms: ["roadmap"],
+  hits: [
+    {
+      type: "message",
+      id: "msg_1",
+      thread_id: "thr_1",
+      subject: "Q4 Planning",
+      sender_name: "Alice Example",
+      sender_email: "alice@example.com",
+      sender_avatar_data: SAMPLE_PNG_DATA_URI,
+      snippet: "Let us finalize the roadmap by Friday.",
+      timestamp: "2026-12-28T07:00:00Z",
+      matched_fields: ["body"],
+      has_attachments: true,
+      is_from_me: false,
+      score: 95,
+    },
+    {
+      type: "thread",
+      id: "thr_1",
+      subject: "Q4 Planning",
+      participants: "Alice Example",
+      labels: ["Inbox", "Work"],
+      snippet: "Let us finalize the roadmap.",
+      timestamp: "2026-12-28T07:00:00Z",
+      matched_fields: ["snippet"],
+      is_starred: true,
+      is_archived: false,
+      has_note: true,
+      message_count: 3,
+      score: 80,
+    },
+    {
+      type: "contact",
+      id: "cnt_1",
+      display_name: "Alice Example",
+      email: "alice@example.com",
+      domain: "example.com",
+      avatar_data: SAMPLE_PNG_DATA_URI,
+      snippet: "Leads roadmap reviews",
+      timestamp: "2026-12-28T07:00:00Z",
+      matched_fields: ["notes"],
+      has_note: true,
+      thread_count: 4,
+      score: 60,
+    },
+  ],
+  facets: {
+    types: [
+      { value: "thread", label: "Threads", count: 1 },
+      { value: "message", label: "Messages", count: 1 },
+      { value: "contact", label: "Contacts", count: 1 },
+    ],
+    dates: [
+      { value: "7d", label: "Last 7 days", count: 3 },
+      { value: "30d", label: "Last 30 days", count: 3 },
+      { value: "90d", label: "Last 90 days", count: 3 },
+      { value: "365d", label: "Last year", count: 3 },
+    ],
+    labels: [
+      { value: "Inbox", label: "Inbox", count: 2 },
+      { value: "Work", label: "Work", count: 2 },
+    ],
+    attributes: {
+      starred: 1,
+      archived: 0,
+      with_attachments: 1,
+      with_notes: 2,
+      from_me: 0,
+    },
+  },
+};
+
 describe("PocketContext Mail UI invariants", () => {
   beforeEach(() => {
     window.location.hash = "#/";
+    window.localStorage.clear();
     vi.spyOn(api, "isSignedIn").mockReturnValue(true);
     vi.spyOn(api, "onAuthChange").mockReturnValue(() => {});
     vi.spyOn(api, "refreshAuth").mockResolvedValue(true);
@@ -20,6 +99,7 @@ describe("PocketContext Mail UI invariants", () => {
       messages: 48,
       contacts: 9,
       archived: 3,
+      active_tokens: 1,
       recent_threads: [
         {
           id: "thr_1",
@@ -38,10 +118,23 @@ describe("PocketContext Mail UI invariants", () => {
           notes: "",
         },
       ],
+      recent_runs: [
+        {
+          id: "run_1",
+          source: "extension",
+          surface: "inbox",
+          items_received: 5,
+          items_upserted: 4,
+          items_skipped: 1,
+          created: "2026-12-28T07:05:00Z",
+        },
+      ],
     });
     vi.spyOn(api, "listTokens").mockResolvedValue([]);
+    vi.spyOn(api, "getSettings").mockResolvedValue({ mcp_redirect_exceptions: [] });
     vi.spyOn(api, "listThreads").mockResolvedValue([]);
     vi.spyOn(api, "listContacts").mockResolvedValue([]);
+    vi.spyOn(api, "globalSearch").mockResolvedValue(SAMPLE_GLOBAL_SEARCH_RESPONSE);
   });
 
   afterEach(() => {
@@ -71,12 +164,28 @@ describe("PocketContext Mail UI invariants", () => {
     expect(screen.getByRole("img", { name: "🚀 Rocket Team" }).textContent).toBe("🚀T");
   });
 
-  it("navigates cleanly across hash routes (#/ -> #/threads -> #/contacts -> #/guide)", async () => {
+  it("navigates cleanly across hash routes including #/connect and #/search", async () => {
     render(<App />);
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1, name: /Overview/i })).toBeTruthy();
     });
+    expect(screen.getByRole("heading", { level: 2, name: /Quick Global Search/i })).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: /Recent Capture Batches/i })).toBeTruthy();
+
+    // Verify Search ⌘K topbar button is visible on Overview
+    expect(screen.getByTitle(/Open faceted Global Search/i)).toBeTruthy();
+
+    window.location.hash = "#/connect";
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Chrome & MCP/i })).toBeTruthy();
+    });
+    expect(screen.getByText("OAuth 2.1 + PKCE")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 2, name: /Write-Only Chrome Ingest Tokens/i }),
+    ).toBeTruthy();
+    expect(screen.getByText("extension/dist")).toBeTruthy();
 
     window.location.hash = "#/threads";
     window.dispatchEvent(new HashChangeEvent("hashchange"));
@@ -95,5 +204,48 @@ describe("PocketContext Mail UI invariants", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { level: 1, name: /Guide/i })).toBeTruthy();
     });
+  });
+
+  it("opens faceted SearchView via Cmd+K shortcut and renders facets + highlighted hits", async () => {
+    const { container } = render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Overview/i })).toBeTruthy();
+    });
+
+    // Trigger Cmd+K shortcut
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    await waitFor(() => {
+      expect(screen.getByRole("heading", { level: 1, name: /Search/i })).toBeTruthy();
+    });
+
+    // Search ⌘K topbar button should be hidden while on #/search
+    expect(screen.queryByTitle(/Open faceted Global Search/i)).toBeNull();
+
+    // Enter query into faceted SearchView
+    const input = screen.getByLabelText("Global search");
+    fireEvent.change(input, { target: { value: "roadmap" } });
+
+    await waitFor(() => {
+      expect(api.globalSearch).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "roadmap", limit: 30, offset: 0 }),
+      );
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/All \(3\)/)).toBeTruthy();
+    });
+    expect(screen.getByText(/Threads \(1\)/)).toBeTruthy();
+    expect(screen.getByText(/Messages \(1\)/)).toBeTruthy();
+    expect(screen.getByText(/Contacts \(1\)/)).toBeTruthy();
+
+    // Verify highlighted <mark> segments and direct jump links
+    expect(container.querySelectorAll("mark").length).toBeGreaterThan(0);
+    expect(container.querySelector('a[href="#/threads/thr_1?msg=msg_1"]')).not.toBeNull();
+    expect(container.querySelector('a[href="#/threads/thr_1"]')).not.toBeNull();
+    expect(container.querySelector('a[href="#/contacts/cnt_1"]')).not.toBeNull();
+
+    // Zero raw data: URIs even when search hits include avatars
+    expect(container.querySelectorAll('img[src^="data:"]').length).toBe(0);
   });
 });

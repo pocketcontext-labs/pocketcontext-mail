@@ -36,6 +36,8 @@ func DispatchRead(app core.App, op string, input map[string]any) (any, error) {
 		return opMessageGet(app, input)
 	case "search":
 		return opSearch(app, input)
+	case "search.global":
+		return opSearchGlobal(app, input)
 	case "ingest.runs":
 		return opIngestRuns(app, input)
 	case "enrichment.queue":
@@ -282,11 +284,13 @@ func opThreadGet(app core.App, input map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	avatarMap := loadContactAvatarMap(app, msgs)
 	serialized := make([]map[string]any, 0, len(msgs))
 	contactIDs := map[string]bool{}
 	for _, m := range msgs {
-		serialized = append(serialized, serializeMessage(m, rec.GetString("subject")))
-		if em := normalizeEmail(m.GetString("sender_email")); em != "" {
+		em := normalizeEmail(m.GetString("sender_email"))
+		serialized = append(serialized, serializeMessage(m, rec.GetString("subject"), avatarMap[em]))
+		if em != "" {
 			contactIDs[mirror.RecordID("contacts", mirror.CanonicalKey("email", em))] = true
 		}
 	}
@@ -391,9 +395,11 @@ func opContactGet(app core.App, input map[string]any) (any, error) {
 		}
 	}
 	subjects := loadThreadSubjectMap(app, msgs)
+	avatarMap := loadContactAvatarMap(app, msgs)
 	serializedMsgs := make([]map[string]any, 0, len(msgs))
 	for _, m := range msgs {
-		serializedMsgs = append(serializedMsgs, serializeMessage(m, subjects[m.GetString("thread_id")]))
+		em := normalizeEmail(m.GetString("sender_email"))
+		serializedMsgs = append(serializedMsgs, serializeMessage(m, subjects[m.GetString("thread_id")], avatarMap[em]))
 	}
 
 	var totalMsgs int
@@ -436,9 +442,11 @@ func opMessageList(app core.App, input map[string]any) (any, error) {
 		return nil, err
 	}
 	subjects := loadThreadSubjectMap(app, msgs)
+	avatarMap := loadContactAvatarMap(app, msgs)
 	items := make([]map[string]any, 0, len(msgs))
 	for _, m := range msgs {
-		items = append(items, serializeMessage(m, subjects[m.GetString("thread_id")]))
+		em := normalizeEmail(m.GetString("sender_email"))
+		items = append(items, serializeMessage(m, subjects[m.GetString("thread_id")], avatarMap[em]))
 	}
 	return map[string]any{"messages": items, "count": len(items)}, nil
 }
@@ -458,7 +466,8 @@ func opMessageGet(app core.App, input map[string]any) (any, error) {
 			subject = tRec.GetString("subject")
 		}
 	}
-	return map[string]any{"message": serializeMessage(rec, subject)}, nil
+	avatarMap := loadContactAvatarMap(app, []*core.Record{rec})
+	return map[string]any{"message": serializeMessage(rec, subject, avatarMap[normalizeEmail(rec.GetString("sender_email"))])}, nil
 }
 
 func opSearch(app core.App, input map[string]any) (any, error) {
@@ -632,6 +641,47 @@ func opContactNote(app core.App, input map[string]any) (any, error) {
 	return map[string]any{"contact": serializeContact(rec)}, nil
 }
 
+func loadContactAvatarMap(app core.App, msgs []*core.Record) map[string]string {
+	avatars := map[string]string{}
+	if len(msgs) == 0 {
+		return avatars
+	}
+	emails := make([]string, 0, len(msgs))
+	seen := map[string]bool{}
+	for _, m := range msgs {
+		if m == nil {
+			continue
+		}
+		if em := normalizeEmail(m.GetString("sender_email")); em != "" && !seen[em] {
+			seen[em] = true
+			emails = append(emails, em)
+		}
+	}
+	if len(emails) == 0 {
+		return avatars
+	}
+	placeholders := make([]string, 0, len(emails))
+	params := dbx.Params{}
+	for i, em := range emails {
+		key := fmt.Sprintf("e%d", i)
+		placeholders = append(placeholders, "{:"+key+"}")
+		params[key] = em
+	}
+	var rows []struct {
+		Email      string `db:"email"`
+		AvatarData string `db:"avatar_data"`
+	}
+	q := "SELECT LOWER(COALESCE(email, '')) AS email, COALESCE(avatar_data, '') AS avatar_data FROM contacts WHERE LOWER(COALESCE(email, '')) IN (" + strings.Join(placeholders, ",") + ") AND COALESCE(avatar_data, '') != ''"
+	if err := app.DB().NewQuery(q).Bind(params).All(&rows); err == nil {
+		for _, r := range rows {
+			if r.Email != "" && r.AvatarData != "" {
+				avatars[r.Email] = r.AvatarData
+			}
+		}
+	}
+	return avatars
+}
+
 func loadThreadSubjectMap(app core.App, msgs []*core.Record) map[string]string {
 	subjects := map[string]string{}
 	for _, m := range msgs {
@@ -694,26 +744,31 @@ func serializeThread(r *core.Record) map[string]any {
 	}
 }
 
-func serializeMessage(r *core.Record, threadSubject string) map[string]any {
+func serializeMessage(r *core.Record, threadSubject, senderAvatar string) map[string]any {
+	avatar := strings.TrimSpace(senderAvatar)
+	if avatar == "" {
+		avatar = strings.TrimSpace(r.GetString("sender_avatar_data"))
+	}
 	return map[string]any{
-		"id":               r.Id,
-		"natural_key":      r.GetString("natural_key"),
-		"thread_id":        r.GetString("thread_id"),
-		"thread_subject":   threadSubject,
-		"message_uid":      r.GetString("message_uid"),
-		"sender_email":     r.GetString("sender_email"),
-		"sender_name":      r.GetString("sender_name"),
-		"recipients_json":  r.GetString("recipients_json"),
-		"body":             r.GetString("body"),
-		"quoted_body":      r.GetString("quoted_body"),
-		"attachments_json": r.GetString("attachments_json"),
-		"sent_at":          r.GetString("sent_at"),
-		"is_from_me":       r.GetBool("is_from_me"),
-		"source":           r.GetString("source"),
-		"first_seen_at":    r.GetString("first_seen_at"),
-		"last_seen_at":     r.GetString("last_seen_at"),
-		"created":          r.GetString("created"),
-		"updated":          r.GetString("updated"),
+		"id":                 r.Id,
+		"natural_key":        r.GetString("natural_key"),
+		"thread_id":          r.GetString("thread_id"),
+		"thread_subject":     threadSubject,
+		"message_uid":        r.GetString("message_uid"),
+		"sender_email":       r.GetString("sender_email"),
+		"sender_name":        r.GetString("sender_name"),
+		"sender_avatar_data": avatar,
+		"recipients_json":    r.GetString("recipients_json"),
+		"body":               r.GetString("body"),
+		"quoted_body":        r.GetString("quoted_body"),
+		"attachments_json":   r.GetString("attachments_json"),
+		"sent_at":            r.GetString("sent_at"),
+		"is_from_me":         r.GetBool("is_from_me"),
+		"source":             r.GetString("source"),
+		"first_seen_at":      r.GetString("first_seen_at"),
+		"last_seen_at":       r.GetString("last_seen_at"),
+		"created":            r.GetString("created"),
+		"updated":            r.GetString("updated"),
 	}
 }
 

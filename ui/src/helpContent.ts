@@ -12,6 +12,7 @@ export type HelpTopicId =
   | "gmail_sync"
   | "contacts"
   | "search"
+  | "connect"
   | "tokens"
   | "guide";
 
@@ -29,6 +30,7 @@ export const REQUIRED_HELP_TOPICS: HelpTopicId[] = [
   "gmail_sync",
   "contacts",
   "search",
+  "connect",
   "tokens",
   "guide",
 ];
@@ -39,11 +41,11 @@ export const mailHelpEntries: Record<HelpTopicId, MailHelpEntry> = {
     title: "Overview",
     question: "What is Overview?",
     summary:
-      "Your personal Gmail Web memory archive at a glance: saved threads, messages, contacts, archived conversations, and quick extension setup.",
+      "Your personal Gmail Web memory archive at a glance: saved threads, messages, contacts, archived conversations, quick global search, and recent capture batches.",
     steps: [
-      "Click any summary card to jump straight to that view.",
-      "Generate a write-only extension token below to connect Chrome to PocketContext Mail.",
-      "Open any recent thread directly from the list to read its messages or add private notes.",
+      "Click any summary card to jump straight to that view, or type in Quick Global Search (⌘K).",
+      "Inspect Recent Capture Batches to verify passive Gmail Web syncs from your Chrome extension.",
+      "Open Chrome & MCP to generate write-only ingest tokens or copy your Remote MCP endpoint.",
     ],
     section: "workspace",
     href: buildHashRoute([]),
@@ -110,17 +112,34 @@ export const mailHelpEntries: Record<HelpTopicId, MailHelpEntry> = {
   },
   search: {
     id: "search",
-    title: "Full-Text Search",
-    question: "How does Full-Text Search work?",
+    title: "Faceted Global Search",
+    question: "How does Faceted Global Search work?",
     summary:
-      "Searches across your archived Gmail messages, subjects, snippets, contacts, and private notes in one place.",
+      "Ranks results across Threads, Messages, and Contacts with live date, label, and attribute facets, operators, and highlighted snippets. Press ⌘K (or Ctrl+K) anywhere to jump straight here.",
     steps: [
-      "Type a keyword, email address, or phrase and press Enter.",
-      "Click any match to jump straight to that exact message highlighted inside its thread.",
+      'Use operators like "exact phrase", -exclude, from:, label:Inbox, has:attachment, is:starred, or has:note.',
+      "Narrow results using the entity type pills or the left Facets sidebar (Date, Labels, Attributes).",
+      "Click any match to jump directly to the highlighted message inside its thread, or to the contact profile.",
     ],
     section: "workspace",
     href: buildHashRoute(["search"]),
     hrefLabel: "Open Search",
+  },
+  connect: {
+    id: "connect",
+    title: "Chrome & MCP",
+    question: "How do I connect Chrome or an AI assistant?",
+    summary:
+      "Connect your Chrome extension with a write-only ingest token and link MCP-compatible assistants (Claude, Cursor, ChatGPT) via OAuth 2.1 + PKCE.",
+    steps: [
+      "Copy your Remote MCP URL (/mcp) into your AI client and approve access with OAuth.",
+      "Create a write-only mail_ing_… ingest token and paste it with your Server URL into the Chrome extension.",
+      "Optionally add custom MCP OAuth redirect URI exceptions if your client uses a custom callback.",
+    ],
+    caveat: "Ingest tokens can only push Gmail captures; they can never read your archive or run SQL.",
+    section: "setup",
+    href: buildHashRoute(["connect"]),
+    hrefLabel: "Open Chrome & MCP",
   },
   tokens: {
     id: "tokens",
@@ -135,7 +154,7 @@ export const mailHelpEntries: Record<HelpTopicId, MailHelpEntry> = {
     ],
     caveat: "Tokens are shown only once at creation time for your security.",
     section: "setup",
-    href: buildHashRoute([]),
+    href: buildHashRoute(["connect"]),
     hrefLabel: "Manage Tokens",
   },
   guide: {

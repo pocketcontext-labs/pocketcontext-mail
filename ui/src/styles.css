@@ -288,6 +288,34 @@
     color: var(--pc-danger);
   }
 
+  .pc-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.75rem 1rem;
+    border-radius: 10px;
+    border: 1px solid var(--pc-border);
+    background: var(--pc-surface-subtle);
+    color: var(--pc-text);
+    font-size: 0.875rem;
+    line-height: 1.45;
+  }
+  .pc-alert--danger {
+    background: var(--pc-danger-soft);
+    color: var(--pc-danger);
+    border-color: color-mix(in srgb, var(--pc-danger) 28%, transparent);
+  }
+  .pc-alert--accent {
+    background: var(--pc-accent-soft);
+    color: var(--pc-accent);
+    border-color: color-mix(in srgb, var(--pc-accent) 28%, transparent);
+  }
+  .pc-alert--info {
+    background: var(--pc-info-soft);
+    color: var(--pc-info);
+    border-color: color-mix(in srgb, var(--pc-info) 28%, transparent);
+  }
+
   .pc-dialog-backdrop {
     position: fixed;
     inset: 0;

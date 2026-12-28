@@ -124,6 +124,84 @@ export interface SearchResult {
   score?: number;
 }
 
+export interface GlobalSearchFacetBucket {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export interface GlobalSearchAttributeFacets {
+  starred: number;
+  archived: number;
+  with_attachments: number;
+  with_notes: number;
+  from_me: number;
+}
+
+export interface GlobalSearchFacets {
+  types: GlobalSearchFacetBucket[];
+  dates: GlobalSearchFacetBucket[];
+  labels: GlobalSearchFacetBucket[];
+  attributes: GlobalSearchAttributeFacets;
+}
+
+export interface GlobalSearchHit {
+  type: "thread" | "message" | "contact";
+  id: string;
+  score: number;
+  snippet: string;
+  timestamp: string;
+  matched_fields: string[];
+
+  thread_id?: string;
+  subject?: string;
+  participants?: string;
+  labels?: string[];
+  gmail_url?: string;
+  is_starred?: boolean;
+  is_archived?: boolean;
+  message_count?: number;
+
+  sender_name?: string;
+  sender_email?: string;
+  sender_avatar_data?: string;
+  has_attachments?: boolean;
+  is_from_me?: boolean;
+
+  display_name?: string;
+  email?: string;
+  domain?: string;
+  avatar_data?: string;
+  thread_count?: number;
+
+  has_note?: boolean;
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  took_ms: number;
+  total: number;
+  has_more: boolean;
+  highlight_terms: string[];
+  hits: GlobalSearchHit[];
+  facets: GlobalSearchFacets;
+}
+
+export interface GlobalSearchParams {
+  query?: string;
+  types?: string[];
+  date?: "7d" | "30d" | "90d" | "365d" | "all" | "";
+  label?: string;
+  starred?: boolean;
+  archived?: boolean;
+  with_attachments?: boolean;
+  with_notes?: boolean;
+  from_me?: boolean;
+  sort?: "relevance" | "newest";
+  limit?: number;
+  offset?: number;
+}
+
 export interface ThreadDetailResponse {
   thread: MailThread;
   messages: MailMessage[];
@@ -460,6 +538,38 @@ export const api = {
     if (Array.isArray(raw)) return raw;
     const list = (raw.results ?? raw.items ?? raw.hits ?? []) as SearchResult[];
     return Array.isArray(list) ? list : [];
+  },
+
+  globalSearch(params: GlobalSearchParams): Promise<GlobalSearchResponse> {
+    const payload: Record<string, unknown> = {};
+    if (params.query) payload.query = params.query;
+    if (params.types && params.types.length > 0) payload.types = params.types;
+    if (params.date && params.date !== "all") payload.date = params.date;
+    if (params.label) payload.label = params.label;
+    if (params.starred) payload.starred = true;
+    if (params.archived) payload.archived = true;
+    if (params.with_attachments) payload.with_attachments = true;
+    if (params.with_notes) payload.with_notes = true;
+    if (params.from_me) payload.from_me = true;
+    if (params.sort) payload.sort = params.sort;
+    if (typeof params.limit === "number") payload.limit = params.limit;
+    if (typeof params.offset === "number") payload.offset = params.offset;
+    return api.read<GlobalSearchResponse>("search.global", payload);
+  },
+
+  async getSettings(): Promise<{ mcp_redirect_exceptions: string[] }> {
+    const raw = await api.read<{ mcp_redirect_exceptions?: string[] }>("settings.get");
+    return {
+      mcp_redirect_exceptions: Array.isArray(raw.mcp_redirect_exceptions)
+        ? raw.mcp_redirect_exceptions
+        : [],
+    };
+  },
+
+  setMcpRedirectExceptions(exceptions: string[]): Promise<{ mcp_redirect_exceptions: string[] }> {
+    return api.write<{ mcp_redirect_exceptions: string[] }>("settings.mcp_redirects.set", {
+      exceptions,
+    });
   },
 
   async listTokens(): Promise<MailTokenMeta[]> {

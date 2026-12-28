@@ -14,9 +14,11 @@ import Help, { PageExplainer } from "../Help";
 export default function ContactsView({
   selectedContactId,
   refreshTick,
+  onActiveContactChange,
 }: {
   selectedContactId?: string;
   refreshTick: number;
+  onActiveContactChange?: (contact: MailContact | null) => void;
 }) {
   const [contacts, setContacts] = useState<MailContact[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,6 +55,7 @@ export default function ContactsView({
     if (!selectedContactId) {
       setSelectedContact(null);
       setLinkedThreads([]);
+      onActiveContactChange?.(null);
       return;
     }
     let active = true;
@@ -64,6 +67,7 @@ export default function ContactsView({
         setSelectedContact(detail.contact);
         setLinkedThreads(detail.threads);
         setNoteDraft(detail.contact.notes || "");
+        onActiveContactChange?.(detail.contact);
         setError("");
       } catch (e) {
         if (active) setError(errorMessage(e));
@@ -75,7 +79,7 @@ export default function ContactsView({
     return () => {
       active = false;
     };
-  }, [selectedContactId, refreshTick]);
+  }, [selectedContactId, refreshTick, onActiveContactChange]);
 
   const filteredContacts = useMemo(() => {
     const q = query.trim().toLowerCase();
