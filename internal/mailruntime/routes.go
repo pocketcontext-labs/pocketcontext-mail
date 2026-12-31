@@ -149,11 +149,12 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 
 		// Write-only Chrome extension ingest health check (X-Mail-Ingest-Token only).
 		pingHandler := func(re *core.RequestEvent) error {
-			tokRec, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader))
+			readOnly := isReadOnlyMethod(re.Request.Method)
+			tokRec, err := authenticateIngestRequest(app, re.Request.Header.Get(IngestTokenHeader), readOnly)
 			if err != nil {
 				return re.UnauthorizedError(err.Error(), nil)
 			}
-			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokRec.GetString("label"))
+			recordExtensionVersionForRequest(app, re.Request.Header.Get(ExtensionVersionHeader), tokRec.GetString("label"), readOnly)
 			re.Response.Header().Set("Cache-Control", "no-store")
 			if re.Request.Method == http.MethodHead {
 				return re.NoContent(http.StatusOK)
@@ -171,15 +172,16 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 
 		// PII-free enrichment queue returning thread watermarks + pending sync_requests.
 		enrichmentQueueHandler := func(re *core.RequestEvent) error {
+			readOnly := isReadOnlyMethod(re.Request.Method)
 			var tokenLabel string
 			if re.Auth == nil {
-				tokRec, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader))
+				tokRec, err := authenticateIngestRequest(app, re.Request.Header.Get(IngestTokenHeader), readOnly)
 				if err != nil {
 					return re.UnauthorizedError(err.Error(), nil)
 				}
 				tokenLabel = tokRec.GetString("label")
 			}
-			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokenLabel)
+			recordExtensionVersionForRequest(app, re.Request.Header.Get(ExtensionVersionHeader), tokenLabel, readOnly)
 			re.Response.Header().Set("Cache-Control", "no-store")
 			if re.Request.Method == http.MethodHead {
 				return re.NoContent(http.StatusOK)
@@ -201,15 +203,16 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 
 		// PII-free pending priority sync_requests for Chrome extension.
 		syncRequestsHandler := func(re *core.RequestEvent) error {
+			readOnly := isReadOnlyMethod(re.Request.Method)
 			var tokenLabel string
 			if re.Auth == nil {
-				tokRec, err := AuthenticateIngestToken(app, re.Request.Header.Get(IngestTokenHeader))
+				tokRec, err := authenticateIngestRequest(app, re.Request.Header.Get(IngestTokenHeader), readOnly)
 				if err != nil {
 					return re.UnauthorizedError(err.Error(), nil)
 				}
 				tokenLabel = tokRec.GetString("label")
 			}
-			RecordExtensionVersion(app, re.Request.Header.Get(ExtensionVersionHeader), tokenLabel)
+			recordExtensionVersionForRequest(app, re.Request.Header.Get(ExtensionVersionHeader), tokenLabel, readOnly)
 			re.Response.Header().Set("Cache-Control", "no-store")
 			if re.Request.Method == http.MethodHead {
 				return re.NoContent(http.StatusOK)
@@ -251,6 +254,25 @@ func Register(app core.App, ctx appserver.RegisterContext) error {
 		return se.Next()
 	})
 	return nil
+}
+
+func isReadOnlyMethod(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead
+}
+
+func authenticateIngestRequest(app core.App, raw string, readOnly bool) (*core.Record, error) {
+	if readOnly {
+		return AuthenticateIngestTokenReadOnly(app, raw)
+	}
+	return AuthenticateIngestToken(app, raw)
+}
+
+func recordExtensionVersionForRequest(app core.App, version string, tokenLabel string, readOnly bool) {
+	if readOnly {
+		RecordExtensionVersionReadOnly(app, version, tokenLabel)
+		return
+	}
+	RecordExtensionVersion(app, version, tokenLabel)
 }
 
 func decodeEnvelope(re *core.RequestEvent, limit int64) (opEnvelope, error) {

@@ -586,6 +586,29 @@ async function sendTabMessageSafe<TResp>(tabId: number, payload: unknown, fallba
   }
 }
 
+async function hasOpenMailServerTab(serverUrl: string): Promise<boolean> {
+  if (!serverUrl) return false;
+  let targetOrigin: string;
+  try {
+    targetOrigin = new URL(serverUrl).origin;
+  } catch {
+    return false;
+  }
+  try {
+    const tabs = await chrome.tabs.query({});
+    return tabs.some((tab) => {
+      if (typeof tab.url !== "string" || !tab.url) return false;
+      try {
+        return new URL(tab.url).origin === targetOrigin;
+      } catch {
+        return false;
+      }
+    });
+  } catch {
+    return false;
+  }
+}
+
 async function findGmailTab(preferredTabId: number | null): Promise<number | null> {
   if (preferredTabId !== null) {
     try {
@@ -614,11 +637,14 @@ function checkAndRunSyncRequests(preferredTabId?: number | null): Promise<void> 
     if (cfg.paused || !cfg.serverUrl || !cfg.ingestToken) return;
     if (apState.status === "running") return;
 
+    const [hasMailTab, tabId] = await Promise.all([
+      hasOpenMailServerTab(cfg.serverUrl),
+      findGmailTab(preferredTabId ?? null),
+    ]);
+    if (!hasMailTab || tabId === null) return;
+
     const requests = await fetchSyncRequests();
     if (requests.length === 0) return;
-
-    const tabId = await findGmailTab(preferredTabId ?? null);
-    if (tabId === null) return;
 
     for (const job of requests.slice(-3).reverse()) {
       const latestAp = await getAutopilotState();
@@ -827,9 +853,26 @@ function runAutopilotStep(resetToTop = false): Promise<void> {
 
 // --- Chrome Lifecycle & Message Routing ---
 
+async function ensureAlarms(): Promise<void> {
+  const [flushAlarm, syncReqAlarm] = await Promise.all([
+    chrome.alarms.get(FLUSH_ALARM),
+    chrome.alarms.get(SYNC_REQ_ALARM),
+  ]);
+  if (!flushAlarm) {
+    chrome.alarms.create(FLUSH_ALARM, { periodInMinutes: 0.5 });
+  }
+  if (!syncReqAlarm) {
+    chrome.alarms.create(SYNC_REQ_ALARM, { periodInMinutes: 1 });
+  }
+}
+
 chrome.runtime.onInstalled.addListener(() => {
   chrome.alarms.create(FLUSH_ALARM, { periodInMinutes: 0.5 });
   chrome.alarms.create(SYNC_REQ_ALARM, { periodInMinutes: 1 });
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  void ensureAlarms();
 });
 
 chrome.alarms.onAlarm.addListener((alarm) => {

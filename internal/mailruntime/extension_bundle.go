@@ -27,7 +27,7 @@ const (
 	extensionDownloadPath     = "/api/mail/extension.zip"
 	extensionInstallDir       = "~/.pocketcontext/extensions/" + extensionAppID
 	extensionZipAssetPath     = "extension/bundle/extension.zip"
-	extensionStatusThrottle   = 5 * time.Minute
+	extensionStatusThrottle   = 1 * time.Hour
 	maxExtensionVersionLen    = 40
 	maxExtensionLabelLen      = 120
 )
@@ -125,8 +125,19 @@ func loadExtensionClientStatus(app core.App) (extensionClientStatus, *core.Recor
 }
 
 // RecordExtensionVersion records the last-seen Chrome extension version in mail_settings.
-// Writes are throttled to at most once every 5 minutes unless the reported version changes.
+// Writes are throttled to at most once every hour unless the reported version changes.
 func RecordExtensionVersion(app core.App, version string, tokenLabel string) {
+	recordExtensionVersion(app, version, tokenLabel, false)
+}
+
+// RecordExtensionVersionReadOnly records the Chrome extension version only when no
+// version has been stored yet or the reported version has changed. Steady-state
+// GET/HEAD requests with an unchanged version perform zero SQLite writes.
+func RecordExtensionVersionReadOnly(app core.App, version string, tokenLabel string) {
+	recordExtensionVersion(app, version, tokenLabel, true)
+}
+
+func recordExtensionVersion(app core.App, version string, tokenLabel string, readOnly bool) {
 	if app == nil {
 		return
 	}
@@ -138,10 +149,15 @@ func RecordExtensionVersion(app core.App, version string, tokenLabel string) {
 	now := extensionNow().UTC()
 
 	existing, rec := loadExtensionClientStatus(app)
-	if rec != nil && existing.Version == cleanVersion && existing.SeenAt != "" {
-		if seenAt, err := time.Parse(time.RFC3339, existing.SeenAt); err == nil {
-			if now.Sub(seenAt) < extensionStatusThrottle {
-				return
+	if rec != nil && existing.Version == cleanVersion {
+		if readOnly {
+			return
+		}
+		if existing.SeenAt != "" {
+			if seenAt, err := time.Parse(time.RFC3339, existing.SeenAt); err == nil {
+				if now.Sub(seenAt) < extensionStatusThrottle {
+					return
+				}
 			}
 		}
 	}

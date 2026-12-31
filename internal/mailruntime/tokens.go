@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/dbx"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -12,9 +13,12 @@ import (
 )
 
 const (
-	IngestTokenHeader = "X-Mail-Ingest-Token"
-	IngestTokenPrefix = "mail_ing_"
+	IngestTokenHeader     = "X-Mail-Ingest-Token"
+	IngestTokenPrefix     = "mail_ing_"
+	tokenLastUsedThrottle = 1 * time.Hour
 )
+
+var tokenNow = func() time.Time { return time.Now().UTC() }
 
 // IngestTokenMeta is the public metadata returned by token.list (never includes hash or secret).
 type IngestTokenMeta struct {
@@ -92,8 +96,18 @@ func RevokeIngestToken(app core.App, id string) (IngestTokenMeta, error) {
 }
 
 // AuthenticateIngestToken validates a raw X-Mail-Ingest-Token value in constant time
-// via mirror.VerifyIngestTokenHash and updates last_used_at.
+// via mirror.VerifyIngestTokenHash and updates last_used_at (throttled to 1 hour).
 func AuthenticateIngestToken(app core.App, raw string) (*core.Record, error) {
+	return authenticateIngestToken(app, raw, true)
+}
+
+// AuthenticateIngestTokenReadOnly validates a raw X-Mail-Ingest-Token value in constant time
+// without writing to SQLite (leaving last_used_at untouched).
+func AuthenticateIngestTokenReadOnly(app core.App, raw string) (*core.Record, error) {
+	return authenticateIngestToken(app, raw, false)
+}
+
+func authenticateIngestToken(app core.App, raw string, touch bool) (*core.Record, error) {
 	raw = strings.TrimSpace(raw)
 	if !strings.HasPrefix(raw, IngestTokenPrefix) || len(raw) < len(IngestTokenPrefix)+16 {
 		return nil, errors.New("invalid ingest token")
@@ -109,8 +123,21 @@ func AuthenticateIngestToken(app core.App, raw string) (*core.Record, error) {
 	if strings.TrimSpace(rec.GetString("revoked_at")) != "" {
 		return nil, errors.New("ingest token revoked")
 	}
-	rec.Set("last_used_at", nowUTC())
-	_ = app.Save(rec)
+	if touch {
+		now := tokenNow().UTC()
+		shouldTouch := true
+		if lastUsed := strings.TrimSpace(rec.GetString("last_used_at")); lastUsed != "" {
+			if parsed, err := time.Parse(time.RFC3339, lastUsed); err == nil {
+				if now.Sub(parsed) < tokenLastUsedThrottle {
+					shouldTouch = false
+				}
+			}
+		}
+		if shouldTouch {
+			rec.Set("last_used_at", now.Format(time.RFC3339))
+			_ = app.Save(rec)
+		}
+	}
 	return rec, nil
 }
 
