@@ -5,17 +5,20 @@ package client
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"os/signal"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/pocketcontext-labs/pocketcontext-core/appserver"
 	"github.com/pocketcontext-labs/pocketcontext-core/mcpobserve"
+	"github.com/pocketcontext-labs/pocketcontext-core/mirror"
 	"github.com/pocketcontext-labs/pocketcontext-mail/internal/appconfig"
 	"github.com/pocketcontext-labs/pocketcontext-mail/internal/buildinfo"
 )
@@ -188,7 +191,7 @@ func mcpClient(ctx context.Context, api http.Handler, cfg *appconfig.PublicConfi
 		http: &http.Client{Transport: &mcpTransport{api: api, cfg: cfg, caller: caller, ctx: ctx}, Timeout: 45 * time.Second, CheckRedirect: noRedirect}}, nil
 }
 
-func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.PublicConfig, name, description string, readOnly bool, fn func(*Client, I) (any, error)) {
+func addMCPTool[I any](server *mcp.Server, cfg *appconfig.PublicConfig, getClient func(context.Context) (*Client, error), name, description string, readOnly bool, fn func(*Client, I) (any, error)) {
 	closed, destructive := false, !readOnly
 	mcp.AddTool(server, &mcp.Tool{Name: name, Description: description, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: readOnly, DestructiveHint: &destructive, OpenWorldHint: &closed}}, func(ctx context.Context, _ *mcp.CallToolRequest, input I) (result *mcp.CallToolResult, structured any, err error) {
 		ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
@@ -202,7 +205,7 @@ func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.Publ
 				observation.toolError(err, ctx.Err())
 			}
 		}()
-		c, err := mcpClient(ctx, api, cfg)
+		c, err := getClient(ctx)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -210,7 +213,7 @@ func addMCPTool[I any](server *mcp.Server, api http.Handler, cfg *appconfig.Publ
 		if err != nil {
 			return nil, nil, err
 		}
-		raw, err := json.Marshal(data)
+		raw, err := mirror.MarshalWithoutBinaryMedia(data)
 		if err != nil {
 			return nil, nil, &mcpClassifiedError{reason: "internal_error", err: err}
 		}
@@ -248,30 +251,54 @@ type mcpQueryInput struct {
 }
 
 func addMCPTools(server *mcp.Server, api http.Handler, cfg *appconfig.PublicConfig) {
-	addMCPTool(server, api, cfg, "mail_read", "Read workspace metadata (workspace.info), archive overview stats (overview / stats.overview), threads, contacts, messages, faceted global search (search.global), simple search, ingest runs, enrichment queue, sync requests, settings, or ingest token metadata. Portable backup/restore HTTP endpoints (/api/mail/portable-backup, /api/mail/portable-restore) are advertised by workspace.info.", true, func(c *Client, in mcpMailReadInput) (any, error) {
+	addMCPToolsWith(server, cfg, func(ctx context.Context) (*Client, error) {
+		return mcpClient(ctx, api, cfg)
+	})
+}
+
+func addMCPToolsWith(server *mcp.Server, cfg *appconfig.PublicConfig, getClient func(context.Context) (*Client, error)) {
+	addMCPTool(server, cfg, getClient, "mail_read", "Read workspace metadata (workspace.info), archive overview stats (overview / stats.overview), threads, contacts, messages, faceted global search (search.global), simple search, ingest runs, enrichment queue, sync requests, settings, or ingest token metadata. Portable backup/restore HTTP endpoints (/api/mail/portable-backup, /api/mail/portable-restore) are advertised by workspace.info.", true, func(c *Client, in mcpMailReadInput) (any, error) {
 		if strings.TrimSpace(in.Op) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "op is required")
 		}
 		return c.MailRead(strings.TrimSpace(in.Op), in.Input)
 	})
-	addMCPTool(server, api, cfg, "mail_write", "Ingest captured Gmail batches, annotate threads or contacts, queue or complete priority Gmail sync requests, create or revoke write-only extension ingest tokens, or configure MCP redirect exceptions. Portable ZIP backup/restore uses authenticated HTTP (/api/mail/portable-backup, /api/mail/portable-restore).", false, func(c *Client, in mcpMailWriteInput) (any, error) {
+	addMCPTool(server, cfg, getClient, "mail_write", "Ingest captured Gmail batches, annotate threads or contacts, queue or complete priority Gmail sync requests, create or revoke write-only extension ingest tokens, or configure MCP redirect exceptions. Portable ZIP backup/restore uses authenticated HTTP (/api/mail/portable-backup, /api/mail/portable-restore).", false, func(c *Client, in mcpMailWriteInput) (any, error) {
 		if strings.TrimSpace(in.Op) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "op is required")
 		}
 		return c.MailAgentWrite(strings.TrimSpace(in.Op), in.Input, in.IdempotencyKey, in.ReportedAgent)
 	})
-	addMCPTool(server, api, cfg, "mail_search", "Full-text FTS5 search over captured Gmail messages, threads, or contacts.", true, func(c *Client, in mcpSearchInput) (any, error) {
+	addMCPTool(server, cfg, getClient, "mail_search", "Full-text FTS5 search over captured Gmail messages, threads, or contacts.", true, func(c *Client, in mcpSearchInput) (any, error) {
 		return mcpSearch(c, cfg, in)
 	})
-	addMCPTool(server, api, cfg, "mail_schema", "Show SQL-readable tables, columns, and search indexes.", true, func(c *Client, _ mcpSchemaInput) (any, error) {
+	addMCPTool(server, cfg, getClient, "mail_schema", "Show SQL-readable tables, columns, and search indexes.", true, func(c *Client, _ mcpSchemaInput) (any, error) {
 		return c.Must(http.MethodGet, "/api/context/schema", nil)
 	})
-	addMCPTool(server, api, cfg, "mail_query", "Run one bounded read-only SQL SELECT over columns listed by mail_schema.", true, func(c *Client, in mcpQueryInput) (any, error) {
+	addMCPTool(server, cfg, getClient, "mail_query", "Run one bounded read-only SQL SELECT over columns listed by mail_schema.", true, func(c *Client, in mcpQueryInput) (any, error) {
 		if strings.TrimSpace(in.SQL) == "" {
 			return nil, mcpDiagnosticError("invalid_input", "sql is required")
 		}
 		return c.Must(http.MethodPost, "/api/context/query", map[string]string{"sql": in.SQL})
 	})
+}
+
+func runMCPStdio(getClient func(context.Context) (*Client, error)) error {
+	cfg, err := appconfig.LoadPublicConfig()
+	if err != nil {
+		return fail(1, "load MCP config: %v", err)
+	}
+	server := mcp.NewServer(&mcp.Implementation{Name: appconfig.Identity.DisplayName, Version: buildinfo.Version}, &mcp.ServerOptions{
+		Instructions: mcpInstructions,
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
+	addMCPToolsWith(server, cfg, getClient)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := server.Run(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
+		return fail(1, "MCP stdio server: %v", err)
+	}
+	return nil
 }
 
 func mcpSearch(c *Client, cfg *appconfig.PublicConfig, in mcpSearchInput) (any, error) {

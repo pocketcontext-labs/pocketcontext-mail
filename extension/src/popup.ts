@@ -1,5 +1,7 @@
 import {
   derivePopupControls,
+  normalizeBackendUrl,
+  openBackendTab,
   safeRuntimeMessage,
   type StandardPopupState,
 } from "./kit";
@@ -8,6 +10,7 @@ import type { ExtensionConfig, ExtensionStatus, PassiveDiagnostics } from "./typ
 
 const enabledToggle = document.getElementById("enabledToggle") as HTMLInputElement;
 const enabledLabel = document.getElementById("enabledLabel") as HTMLSpanElement;
+const openMailBtn = document.getElementById("openMailBtn") as HTMLButtonElement;
 const queueCount = document.getElementById("queueCount") as HTMLSpanElement;
 const capturedCount = document.getElementById("capturedCount") as HTMLSpanElement;
 const upsertedCount = document.getElementById("upsertedCount") as HTMLSpanElement;
@@ -38,6 +41,7 @@ const apIncludeAllMailToggle = document.getElementById("apIncludeAllMailToggle")
 let latestApConfig: AutopilotConfig | null = null;
 let latestApState: AutopilotState | null = null;
 let latestStatus: ExtensionStatus | null = null;
+let latestServerUrl = "";
 let latestTrackedCount = 0;
 let pollTimer: ReturnType<typeof setInterval> | null = null;
 let settingsOpen = false;
@@ -106,6 +110,7 @@ function renderState(res: {
   trackedCount?: number;
 }) {
   latestStatus = res.status;
+  latestServerUrl = res.config.serverUrl || "";
   latestApConfig = res.autopilotConfig || null;
   latestApState = res.autopilotState || null;
   latestTrackedCount = typeof res.trackedCount === "number" ? res.trackedCount : 0;
@@ -127,6 +132,11 @@ function renderState(res: {
 
   enabledToggle.checked = active;
   enabledLabel.textContent = active ? "Active" : "Paused";
+  const normalizedBackendUrl = normalizeBackendUrl(latestServerUrl);
+  openMailBtn.disabled = !normalizedBackendUrl;
+  openMailBtn.title = normalizedBackendUrl
+    ? `Open ${normalizedBackendUrl}`
+    : "Configure Mail Server URL in Settings first";
   if (document.activeElement !== serverUrl) {
     serverUrl.value = res.config.serverUrl || "";
   }
@@ -217,6 +227,15 @@ enabledToggle.addEventListener("change", () => {
       null,
     );
     await refresh();
+  })();
+});
+
+openMailBtn.addEventListener("click", (e) => {
+  void (async () => {
+    const res = await openBackendTab(latestServerUrl, {
+      forceNewTab: e.metaKey || e.ctrlKey || e.shiftKey,
+    });
+    if (!res.ok) setSettingsOpen(true);
   })();
 });
 

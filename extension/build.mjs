@@ -193,7 +193,7 @@ await esbuild.build({
 });
 
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
-const { version, versionName } = resolveExtensionVersions(String(manifest.version || "0.6.1"));
+const { version, versionName } = resolveExtensionVersions(String(manifest.version || "0.6.2"));
 manifest.version = version;
 if (versionName) {
   manifest.version_name = versionName;

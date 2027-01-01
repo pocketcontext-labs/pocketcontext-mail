@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   BookOpen,
   Download,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import {
   buildHashRoute,
+  createVisibilityRefreshController,
   navigateHash,
   parseHashRoute,
   registerGlobalSearchShortcut,
@@ -76,7 +77,6 @@ export default function App() {
   const [workspaceInfo, setWorkspaceInfo] = useState<WorkspaceInfo | null>(null);
   const [activeThread, setActiveThread] = useState<MailThread | null>(null);
   const [activeContact, setActiveContact] = useState<MailContact | null>(null);
-  const lastSilentRefreshRef = useRef(0);
 
   useEffect(() => {
     const unsub = api.onAuthChange(() => setSignedIn(api.isSignedIn()));
@@ -108,18 +108,14 @@ export default function App() {
     });
   }, [signedIn]);
 
-  // Silent background refresh whenever the user returns to this browser tab.
+  // Debounced silent background refresh when returning to the tab or reconnecting.
   useEffect(() => {
     if (!signedIn) return;
-    const onVisibility = () => {
-      if (document.visibilityState !== "visible") return;
-      const now = Date.now();
-      if (now - lastSilentRefreshRef.current < 1500) return;
-      lastSilentRefreshRef.current = now;
-      setRefreshTick((n) => n + 1);
-    };
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => document.removeEventListener("visibilitychange", onVisibility);
+    const ctrl = createVisibilityRefreshController({
+      onRefresh: () => setRefreshTick((n) => n + 1),
+    });
+    ctrl.start();
+    return () => ctrl.stop();
   }, [signedIn]);
 
   useEffect(() => {
